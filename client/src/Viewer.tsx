@@ -311,8 +311,10 @@ const ViewerCitations = () => {
   };
 
   const endResizeStyle = {
-    ... startResizeStyle,
     left: endPolygon[4] * multiple,
+    top: (endPolygon[1] + ((endPolygon[5] - endPolygon[1]) / 2)) * multiple,
+    width: handleWidth,
+    height: handleWidth,
   };
 
 
