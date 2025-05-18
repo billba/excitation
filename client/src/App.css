@@ -485,7 +485,7 @@ h1 {
   top: 0;
   left: 0;
   pointer-events: none;
-  z-index: 999;
+  z-index: 900;
   
   /* Group containing all paths for a single citation */
   .citation-group {
@@ -517,7 +517,7 @@ h1 {
   top: 0;
   left: 0;
   pointer-events: none;
-  z-index: 999;
+  z-index: 900;
   
   /* Path that covers the entire citation area to capture hover events */
   .citation-area-highlight {
@@ -715,4 +715,20 @@ h1 {
 
 #breadcrumbs {
   background-color: var(--color-base);
+}
+
+.resize-handle {
+  position: absolute;
+  background-color: white;
+  border: var(--color-highlight) 2px solid;
+  border-radius: 50%;
+  z-index: 950;
+}
+
+#start-resize {
+  transform: translate(-100%, -50%);
+}
+
+#end-resize {
+  transform: translate(0%, -50%);
 }

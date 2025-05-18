@@ -287,23 +287,34 @@ const ViewerCitations = () => {
   const polygons = highlightForCurrentPage?.polygons;
 
   if (!polygons || polygons.length === 0) return;
-
+  
   // Prepare SVG highlighting and floater positioning
-  const highlightSvg = <HighlightSvg polygons={polygons} width={viewer.width} height={viewer.height} color={color} />;
-  let top = 20;
-  let left = 20;
-  let width = 160;
-  let height = 32;
-
-  const polygon = polygons[0];
+  
+  const startPolygon = polygons[0];
+  const endPolygon = polygons[polygons.length - 1];
 
   // for now we'll center the floater on top of the top polygon
-  height = 32;
-  const highlightWidth = (polygon[4] - polygon[0]) * multiple;
-  const highlightMiddle = polygon[0] * multiple + highlightWidth / 2;
-  width = Math.max(160, highlightWidth);
-  top = polygon[1] * multiple - height;
-  left = highlightMiddle - width / 2;
+  const highlightWidth = (startPolygon[4] - startPolygon[0]) * multiple;
+  const highlightMiddle = startPolygon[0] * multiple + highlightWidth / 2;
+  const height = 32;
+  const width = Math.max(160, highlightWidth);
+  const top = startPolygon[1] * multiple - height;
+  const left = highlightMiddle - width / 2;
+
+  const handleWidth = 6;
+
+  const startResizeStyle = {
+    left: startPolygon[0] * multiple,
+    top: (startPolygon[1] + ((startPolygon[5] - startPolygon[1]) / 2)) * multiple,
+    width: handleWidth,
+    height: handleWidth,
+  };
+
+  const endResizeStyle = {
+    ... startResizeStyle,
+    left: endPolygon[4] * multiple,
+  };
+
 
   const reviewCitation = (review: Review) =>
     dispatchUnlessAsyncing({
@@ -402,7 +413,15 @@ const ViewerCitations = () => {
         zIndex: 1000,
       }}
     >
-      {highlightSvg}
+      {review === Review.Unreviewed && (<>
+        <div className="resize-handle" id="start-resize" style={{
+          ...startResizeStyle,
+        }} />
+        <div className="resize-handle" id="end-resize" style={{
+          ...endResizeStyle,
+        }} />
+      </>)}
+      <HighlightSvg polygons={polygons} width={viewer.width} height={viewer.height} color={color} />
       <div
         id="floater"
         className={review === Review.Unreviewed ? "review" : "reviewed"}
