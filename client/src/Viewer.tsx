@@ -141,7 +141,7 @@ export function Viewer() {
           </Document>
           {mode === ApplicationMode.ViewingCitation && <ViewerCitations />}
           {mode === ApplicationMode.SelectingNewCitation && <AddSelection />}
-        </>
+                  </>
       )}
     </div>
   );
@@ -263,6 +263,10 @@ const AddSelection = () => {
   )
 }
 
+const floaterHeight = 32;
+const handleWidth = 6;
+const strokeWidth = 2;
+
 const ViewerCitations = () => {
   const { dispatchUnlessAsyncing } = useDispatchHandler();
   const state = useAppStateValue() as LoadedState;
@@ -296,25 +300,24 @@ const ViewerCitations = () => {
   // for now we'll center the floater on top of the top polygon
   const highlightWidth = (startPolygon[4] - startPolygon[0]) * multiple;
   const highlightMiddle = startPolygon[0] * multiple + highlightWidth / 2;
-  const height = 32;
-  const width = Math.max(160, highlightWidth);
-  const top = startPolygon[1] * multiple - height;
-  const left = highlightMiddle - width / 2;
+  const floaterWidth = Math.max(160, highlightWidth);
 
-  const handleWidth = 6;
+  const floaterStyle = {
+    left: highlightMiddle - floaterWidth / 2,
+    top: startPolygon[1] * multiple - floaterHeight,
+    width: floaterWidth,
+    height: floaterHeight,
+    color
+  }
 
   const startResizeStyle = {
     left: startPolygon[0] * multiple,
-    top: (startPolygon[1] + ((startPolygon[5] - startPolygon[1]) / 2)) * multiple,
-    width: handleWidth,
-    height: handleWidth,
+    top: startPolygon[1] * multiple - strokeWidth,
   };
 
   const endResizeStyle = {
     left: endPolygon[4] * multiple,
-    top: (endPolygon[1] + ((endPolygon[5] - endPolygon[1]) / 2)) * multiple,
-    width: handleWidth,
-    height: handleWidth,
+    top: endPolygon[5] * multiple - handleWidth - strokeWidth,
   };
 
 
@@ -415,19 +418,11 @@ const ViewerCitations = () => {
         zIndex: 1000,
       }}
     >
-      {review === Review.Unreviewed && (<>
-        <div className="resize-handle" id="start-resize" style={{
-          ...startResizeStyle,
-        }} />
-        <div className="resize-handle" id="end-resize" style={{
-          ...endResizeStyle,
-        }} />
-      </>)}
       <HighlightSvg polygons={polygons} width={viewer.width} height={viewer.height} color={color} />
       <div
         id="floater"
         className={review === Review.Unreviewed ? "review" : "reviewed"}
-        style={{ top, left, width, height, color }}
+        style={floaterStyle}
       >
         <div />
         {citationPrev ? <Prev /> : <div />}
@@ -443,6 +438,10 @@ const ViewerCitations = () => {
         {citationNext ? <Next /> : <div />}
         <div />
       </div>
+      {review === Review.Unreviewed && (<>
+        <div className="resize-handle" id="start-resize" style={startResizeStyle} />
+        <div className="resize-handle" id="end-resize" style={endResizeStyle} />
+      </>)}
     </div>
   );
 };
