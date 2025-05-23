@@ -262,7 +262,8 @@ export enum ApplicationMode {
   ViewingDocument,
   ViewingCitation,
   EditingCitation,
-  SelectingNewCitation,
+  SelectingNewCitation,  // User is actively dragging to create a new citation
+  DraftCitation,         // User has completed drag, shown draft citation with accept/delete buttons
   ResizingCitation
 }
 

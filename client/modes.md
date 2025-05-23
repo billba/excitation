@@ -60,6 +60,14 @@ The user is perusing or searching a given document, but no citation is selected.
 * enter Add Citation mode
 * select a citation (if there are any)
 
+##### Add Citation mode
+
+A user enters this mode by mousing down in the document, dragging, and mousing up. In this mode, the "draft" citation is highlighted on the document but is not yet added to the list. The user is shown "accept" and "delete" buttons. They can:
+
+* Accept the citation (it is added to the list of citations and is now the selected citation)
+* Delete the citation (reverts to document viewing mode)
+* Resize the draft citation. The buttons go away. Logically it is as if the user has returned to their original drag of the citation.
+
 ##### Citation modes
 
 Whenever a citation is selected in the list we are in one of the citation modes
@@ -78,15 +86,13 @@ If the citation is unreviewed, the user can accept or reject the citation
 
 ###### Resize citation modes
 
-The user starts the resizing process by dragging one of the resize handles. If they return it to its original place, the app returns to the citation viewing mode.
+The user starts the resizing process by dragging one of the resize handles. If they return it to its original place, the app returns to the citation viewing mode. Otherwise, the app enters resize mode. The original bounds are displayed along with the newly resized bounds, and there are "approve" and "revert" buttons.
 
-If the user releases the handle in a new location, the app enters resize mode. The original bounds are displayed along with the newly resized bounds.
+The user can:
 
-The user may continue to resize the citation by moving one or the other resize handle in this way until they either:
-
-* return them both back to their original locations, in which the app returns to the citation viewing mode.
-* confirm the newly resized handle, which changes the citation bounds (and excerpt) and returns the user to citation viewing mode with the newly resized citation selected
-* cancel the resize, which returns the user to citation viewing mode with citation reverted to its original size.
+* continue to resize the citation by moving either resize handle. They can do this indefinitely.
+* approve the newly resized bounds, which updates the citation bounds (and excerpt) and returns the user to citation viewing mode with the newly resized citation selected
+* revert the resize, which returns the user to citation viewing mode with the selected citation reverted to its original state
 
 ### Answer mode
 
