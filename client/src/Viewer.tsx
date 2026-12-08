@@ -17,6 +17,7 @@ import {
 
 import { useDocFromId, useAppState, useAppStateValue } from "./State";
 import { useDispatchHandler } from "./Hooks";
+import { useAsyncHelper } from "./Hooks";
 import { HoverableIcon } from "./Hooks.tsx";
 import { LoadedState, Review, ApplicationMode } from "./Types";
 import { getDocumentId, getPageNumber, getCitation } from "./StateUtils";
@@ -50,11 +51,13 @@ export function Viewer() {
   const [mouseDown, setMouseDown] = useState<Point>();
 
   const mode = ux.mode;
+  const isPendingCitation = mode === ApplicationMode.PendingCitation;
+  const { isAsyncing } = useAsyncHelper();
   const viewerElem = viewerRef.current;
   const isReady = viewerElem !== null && documentId !== undefined;
 
   const handleMouseDown = useCallback((e: MouseEvent) => {
-    if (!isReady) return;
+    if (!isReady || (isPendingCitation && isAsyncing)) return;
 
     // // Check if the event target is part of a citation control
     // if ((e.target as HTMLElement).closest('.citation-control, .icon-container')) {
@@ -67,7 +70,7 @@ export function Viewer() {
     if (mode === ApplicationMode.ViewingCitation) {
       dispatch({ type: "selectCitation" });
     }
-  }, [isReady, viewerElem, mode, dispatch]);
+  }, [isReady, viewerElem, mode, isPendingCitation, isAsyncing, dispatch]);
 
   const handleMouseUp = useCallback(() => {
     if (mode === ApplicationMode.SelectingNewCitation) {
@@ -80,17 +83,17 @@ export function Viewer() {
   const tolerance = 0.1;
 
   const handleMouseMove = useCallback((e: MouseEvent) => {
-    if (!isReady) return;
+    if (!isReady || (isPendingCitation && isAsyncing)) return;
 
     const point = currentPoint(e, viewerElem);
 
-    if (mode === ApplicationMode.ViewingDocument && mouseDown && (Math.abs(mouseDown.x - point.x) > tolerance || Math.abs(mouseDown.y - point.y) > tolerance)) {
+    if ((mode === ApplicationMode.ViewingDocument || isPendingCitation) && mouseDown && (Math.abs(mouseDown.x - point.x) > tolerance || Math.abs(mouseDown.y - point.y) > tolerance)) {
       setMouseDown(undefined);
       dispatch({ type: "setSelectionStart", start: mouseDown, end: point });
     } else if (mode === ApplicationMode.SelectingNewCitation) {
       dispatch({ type: "setSelectionEnd", end: point, });
     }
-  }, [isReady, viewerElem, mode, mouseDown, dispatch]);
+  }, [isReady, viewerElem, mode, isPendingCitation, isAsyncing, mouseDown, dispatch]);
 
   const onDocumentLoadSuccess = useCallback(() => { }, []);
 
@@ -141,6 +144,7 @@ export function Viewer() {
           </Document>
           {mode === ApplicationMode.ViewingCitation && <ViewerCitations />}
           {mode === ApplicationMode.SelectingNewCitation && <AddSelection />}
+          {mode === ApplicationMode.PendingCitation && <PendingCitation />}
                   </>
       )}
     </div>
@@ -267,6 +271,51 @@ const floaterHeight = 32;
 const handleWidth = 6;
 const strokeWidth = 2;
 
+const PendingCitation = () => {
+  const { ux, viewer } = useAppStateValue() as LoadedState;
+  const { dispatchUnlessAsyncing } = useDispatchHandler();
+  if (ux.mode !== ApplicationMode.PendingCitation) return null;
+
+  const polygons = ux.bounds
+    .filter(bound => bound.pageNumber === ux.pageNumber)
+    .map(bound => bound.polygon);
+  if (!polygons.length) return null;
+
+  const start = polygons[0];
+  const end = polygons[polygons.length - 1];
+  const highlightWidth = (start[4] - start[0]) * multiple;
+  const floaterWidth = Math.max(160, highlightWidth);
+  return (
+    <div className="viewer-citations" style={{ ...viewer, zIndex: 1000 }}>
+      <HighlightSvg polygons={polygons} width={viewer.width} height={viewer.height}
+        color={colors[Review.Unreviewed]} className="highlight-svg select-highlight-svg" />
+      <span id="pending-citation-highlight" aria-hidden="true" style={{
+        position: "absolute", left: start[0] * multiple, top: start[1] * multiple,
+      }} />
+      <div id="floater" className="review" style={{
+        left: start[0] * multiple + highlightWidth / 2 - floaterWidth / 2,
+        top: start[1] * multiple - floaterHeight,
+        width: floaterWidth, height: floaterHeight, color: colors[Review.Unreviewed],
+      }}>
+        <div /><div />
+        <HoverableIcon DefaultIcon={CheckmarkCircleRegular} HoverIcon={CheckmarkCircleFilled}
+          MaskIcon={CircleFilled} classes="approved off citation-control"
+          onClick={dispatchUnlessAsyncing({ type: "confirmSelection" })} />
+        <HoverableIcon DefaultIcon={SubtractCircleRegular} HoverIcon={SubtractCircleFilled}
+          MaskIcon={CircleFilled} classes="rejected off citation-control"
+          onClick={dispatchUnlessAsyncing({ type: "deleteCitation" })} />
+        <div /><div />
+      </div>
+      <div className="resize-handle" id="start-resize" style={{
+        left: start[0] * multiple, top: start[1] * multiple - strokeWidth,
+      }} />
+      <div className="resize-handle" id="end-resize" style={{
+        left: end[4] * multiple, top: end[5] * multiple - handleWidth - strokeWidth,
+      }} />
+    </div>
+  );
+};
+
 const ViewerCitations = () => {
   const { dispatchUnlessAsyncing } = useDispatchHandler();
   const state = useAppStateValue() as LoadedState;
@@ -279,7 +328,7 @@ const ViewerCitations = () => {
   const { citationHighlights, pageNumber } = ux;
 
   const citation = getCitation(state)!;
-  const { review, userAdded, citationId } = citation;
+  const { review, citationId } = citation;
   const color = colors[review || 0];
 
   // Get the highlight for current page - use strict equality for comparing page numbers
@@ -372,17 +421,6 @@ const ViewerCitations = () => {
     />
   );
 
-  const Delete = () => (
-    <HoverableIcon
-      DefaultIcon={SubtractCircleRegular}
-      HoverIcon={SubtractCircleFilled}
-      MaskIcon={CircleFilled}
-      key="delete"
-      classes="rejected off citation-control"
-      onClick={dispatchUnlessAsyncing({ type: "deleteCitation" })}
-    />
-  );
-
   // Define navigation controls
   const pageNumbers = citationHighlights.map(({ pageNumber }) => pageNumber);
   const citationPrev = pageNumbers.includes(pageNumber - 1);
@@ -418,7 +456,13 @@ const ViewerCitations = () => {
         zIndex: 1000,
       }}
     >
-      <HighlightSvg polygons={polygons} width={viewer.width} height={viewer.height} color={color} />
+      <HighlightSvg
+        polygons={polygons}
+        width={viewer.width}
+        height={viewer.height}
+        color={color}
+        className="highlight-svg"
+      />
       <div
         id="floater"
         className={review === Review.Unreviewed ? "review" : "reviewed"}
@@ -428,7 +472,7 @@ const ViewerCitations = () => {
         {citationPrev ? <Prev /> : <div />}
         {review === Review.Unreviewed ? (
           <>
-            <Approve /> {userAdded ? <Delete /> : <Reject />}
+            <Approve /> <Reject />
           </>
         ) : review === Review.Approved ? (
           <Approved />

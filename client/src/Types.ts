@@ -197,6 +197,9 @@ export type Action =
     type: "confirmSelection";
   }
   | {
+    type: "discardPendingCitation";
+  }
+  | {
     type: "deleteCitation";
   }
   | {
@@ -263,7 +266,7 @@ export enum ApplicationMode {
   ViewingCitation,
   EditingCitation,
   SelectingNewCitation,  // User is actively dragging to create a new citation
-  DraftCitation,         // User has completed drag, shown draft citation with accept/delete buttons
+  PendingCitation,       // User has completed drag, shown pending citation with accept/delete buttons
   ResizingCitation
 }
 
@@ -324,6 +327,12 @@ export interface SelectingNewCitationModeState extends BaseDocumentModeState {
   bounds?: Bounds[];
 }
 
+export interface PendingCitationModeState extends BaseDocumentModeState {
+  mode: ApplicationMode.PendingCitation;
+  excerpt: string;
+  bounds: Bounds[];
+}
+
 // Resizing an existing citation
 export interface ResizingCitationModeState extends BaseCitationModeState {
   mode: ApplicationMode.ResizingCitation;
@@ -341,6 +350,7 @@ export type UXState =
   | ViewingCitationModeState 
   | EditingCitationModeState
   | SelectingNewCitationModeState
+  | PendingCitationModeState
   | ResizingCitationModeState;
 
 export enum Review {

@@ -7,6 +7,7 @@ import {
   ViewingCitationModeState,
   EditingCitationModeState,
   SelectingNewCitationModeState,
+  PendingCitationModeState,
   ResizingCitationModeState,
   LoadedState,
   Citation
@@ -46,6 +47,7 @@ export function hasDocumentContext(ux: UXState): ux is ViewingDocumentModeState 
   ViewingCitationModeState |
   EditingCitationModeState |
   SelectingNewCitationModeState |
+  PendingCitationModeState |
   ResizingCitationModeState |
   AnswerModeState {
   return ux.mode !== ApplicationMode.Idle;

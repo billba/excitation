@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { atom, useAtom, useAtomValue, useSetAtom } from "jotai";
 import { create } from "mutative";
 import { getCitation } from "./StateUtils";
@@ -9,7 +9,6 @@ import {
   Review,
   Event,
   State,
-  AsyncSuccessState,
   AsyncErrorState,
   FormDocument,
   LoadForm,
@@ -273,12 +272,20 @@ export const asyncHelpers = (asyncState: AsyncState) => {
   return { isAsyncing, isError };
 };
 
-const stateAtom = atom<State, [Action], void>(
+export const stateAtom = atom<State, [Action], void>(
   (get) => get(_stateAtom),
 
   (get, set, action: Action) => {
     const prevState = get(_stateAtom);
     const docFromId = get(docFromIdAtom);
+
+    if (prevState.formStatus === FormStatus.Loaded &&
+      prevState.asyncState.status !== "idle" &&
+      prevState.asyncState.event.type === "addCitation" &&
+      !["asyncLoading", "asyncSuccess", "asyncError", "asyncRetry", "asyncRevert", "errorAddSelection", "setViewerSize"].includes(action.type)) {
+      console.warn("Cannot change the citation while it is being saved");
+      return;
+    }
 
     // let's get some special cases out of the way
 
@@ -515,6 +522,10 @@ const stateAtom = atom<State, [Action], void>(
 
               switch (action.type) {
                 case "selectCitation": {
+                  if (state.ux.mode === ApplicationMode.PendingCitation &&
+                    action.citationId === undefined) {
+                    break;
+                  }
                   selectCitation(action.citationId, action.reviewCitation);
                   break;
                 }
@@ -845,10 +856,34 @@ const stateAtom = atom<State, [Action], void>(
 
                 case "asyncSuccess": {
                   console.assert(asyncState.status === "loading");
-                  const { uxAtError } =
-                    asyncState as unknown as AsyncSuccessState;
+                  if (asyncState.status !== "loading") {
+                    console.error("Cannot complete an operation that is not loading");
+                    return;
+                  }
+                  const isAddingCitation = asyncState.event.type === "addCitation";
+                  if (asyncState.event.type === "addCitation") {
+                    const event = asyncState.event;
+                    const question = questions.find(question => question.questionId === event.questionId);
+                    if (!question) {
+                      console.error("Cannot finish adding citation: question not found", event.questionId);
+                      return;
+                    }
+                    const citation: Citation = {
+                      citationId: event.citationId,
+                      documentId: event.documentId,
+                      excerpt: event.excerpt,
+                      bounds: event.bounds,
+                      review: event.review,
+                      userAdded: true,
+                    };
+                    question.citations.push(citation);
+                    if (state.ux.mode === ApplicationMode.PendingCitation) {
+                      selectCitation(citation.citationId);
+                    }
+                  }
+                  const { uxAtError } = asyncState;
                   console.log("async success", uxAtError);
-                  if (uxAtError) {
+                  if (uxAtError && !isAddingCitation) {
                     state.ux = uxAtError;
                   }
 
@@ -937,61 +972,75 @@ const stateAtom = atom<State, [Action], void>(
 
                   const { bounds, excerpt } = state.ux;
 
-                  if (!excerpt || !bounds) {
+                  if (!excerpt || !bounds?.length) {
                     console.warn("No valid excerpt found from user selection");
+                    state.ux = {
+                      mode: ApplicationMode.ViewingDocument,
+                      questionIndex: state.ux.questionIndex,
+                      largeAnswerPanel: state.ux.largeAnswerPanel,
+                      documentId: state.ux.documentId,
+                      pageNumber: state.ux.pageNumber,
+                    };
                     return;
                   }
 
+                  state.ux = {
+                    mode: ApplicationMode.PendingCitation,
+                    questionIndex: state.ux.questionIndex,
+                    largeAnswerPanel: state.ux.largeAnswerPanel,
+                    documentId: state.ux.documentId,
+                    pageNumber: state.ux.pageNumber,
+                    excerpt,
+                    bounds,
+                  };
+                  break;
+                }
+
+                case "confirmSelection": {
+                  if (state.ux.mode !== ApplicationMode.PendingCitation || isAsyncing) {
+                    console.warn("Cannot accept a citation without an idle draft");
+                    return;
+                  }
+
+                  const { excerpt, bounds, documentId, questionIndex } = state.ux;
                   const citationId = createCitationId(
                     metadata.formId,
                     "client"
                   );
 
-                  const newCitation: Citation = {
-                    documentId: state.ux.documentId,
-                    citationId,
-                    bounds,
-                    excerpt,
-                    review: Review.Unreviewed,
-                    userAdded: true,
-                  };
-
-                  questions[state.ux.questionIndex].citations.push(newCitation);
-
-                  const citationHighlights = citationHighlightsFor(newCitation);
-
-                  state.ux = {
-                    mode: ApplicationMode.ViewingCitation,
-                    questionIndex: state.ux.questionIndex,
-                    largeAnswerPanel: state.ux.largeAnswerPanel,
-                    documentId: state.ux.documentId,
-                    pageNumber: state.ux.pageNumber,
-                    citationId: newCitation.citationId,
-                    citationHighlights
-                  };
-
-                  // Send async event to store the citation remotely
                   setAsync({
                     event: {
                       type: "addCitation",
                       formId: metadata.formId,
-                      questionId: questions[state.ux.questionIndex].questionId,
-                      documentId: state.ux.documentId,
+                      questionId: questions[questionIndex].questionId,
+                      documentId,
                       citationId,
                       excerpt,
                       bounds,
-                      review: Review.Unreviewed,
+                      review: Review.Approved,
                       creator: "client",
                     },
                     onError: {
                       type: "errorAddSelection",
-                      questionIndex: state.ux.questionIndex,
+                      questionIndex,
                     },
                   });
                   break;
                 }
 
+                case "discardPendingCitation":
                 case "deleteCitation": {
+                  if (state.ux.mode === ApplicationMode.PendingCitation) {
+                    state.ux = {
+                      mode: ApplicationMode.ViewingDocument,
+                      questionIndex: state.ux.questionIndex,
+                      largeAnswerPanel: state.ux.largeAnswerPanel,
+                      documentId: state.ux.documentId,
+                      pageNumber: state.ux.pageNumber,
+                    };
+                    break;
+                  }
+                  if (action.type === "discardPendingCitation") break;
                   // Can only delete citation when in ViewingCitation mode
                   if (state.ux.mode !== ApplicationMode.ViewingCitation) {
                     console.warn("Can only delete citation when in ViewingCitation mode");
@@ -1059,6 +1108,9 @@ const stateAtom = atom<State, [Action], void>(
 
                   break;
                 }
+
+                case "errorAddSelection":
+                  break;
 
                 // Mode-related actions
                 case "enterIdleMode": {
@@ -1197,11 +1249,13 @@ export function useAppStateValue() {
 export const useAsyncStateMachine = () => {
   const [state, dispatch] = useAtom(stateAtom);
   const { asyncState } = state as LoadedState;
+  const sending = useRef(false);
 
   useEffect(() => {
     // useEffect can't take an async function directly, so they suggest the following
     (async () => {
-      if (asyncState.status == "pending") {
+      if (asyncState.status == "pending" && !sending.current) {
+        sending.current = true;
         console.log("async pending", asyncState);
         const { event, onError } = asyncState;
         dispatch({
@@ -1214,9 +1268,11 @@ export const useAsyncStateMachine = () => {
           });
         } catch (error) {
           console.log("caught me an error", error);
-          dispatch({ type: "asyncError", error: error as string });
+          dispatch({ type: "asyncError", error: error instanceof Error ? error.message : String(error) });
           document.getSelection()?.empty();
           dispatch(onError);
+        } finally {
+          sending.current = false;
         }
       }
     })();
@@ -1233,8 +1289,9 @@ async function dispatchEvents(events: Event[]): Promise<string | void> {
     },
     body: JSON.stringify(events),
   });
-  console.log("events response", response.status, await response.text());
+  const body = await response.text();
+  console.log("events response", response.status, body);
   if (!response.ok) {
-    throw new Error(await response.text());
+    throw new Error(body || `Request failed with status ${response.status}`);
   }
 }

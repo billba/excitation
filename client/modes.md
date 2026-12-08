@@ -21,15 +21,15 @@ The user sees all the questions in the form, along with any answers that have be
 The user can:
 
 * peruse the questions, along with any entered answers
-* click on a question or a blank answer, which takes them to Form Question Review mode
-* click on an entered answer, which takes them to Form Question Answer mode
+* click on a question or a blank answer, which takes them to [Form Question Review mode](#review-mode)
+* click on an entered answer, which takes them to [Form Question Answer mode](#answer-mode)
 * submit the form (which may include unanswered questions)
 
 ## Form Question modes
 
 url/:formId/:questionId
 
-In all these submodes, the user sees a given question. In general the user can return to Form mode at any time to pick a different question.
+In all these submodes, the user sees a given question. In general the user can return to [Form mode](#form-mode) at any time to pick a different question.
 
 ### Review mode
 
@@ -46,8 +46,8 @@ Since every citation is associated with a page in a document, it is always true 
 Also, since there is no document, and thus no current page, no citation can be created.
 
 The user can:
-* select a given document to peruse or search
-* select a citation (if there are any)
+* [select a given document](#document-viewing-mode) to peruse or search
+* [select a citation](#a-citation-is-being-viewed) (if there are any)
 
 #### Document modes
 
@@ -57,16 +57,28 @@ All these modes involve viewing a current document, and a current page on that d
 
 The user is perusing or searching a given document, but no citation is selected. The user can:
 
-* enter Add Citation mode
-* select a citation (if there are any)
+* enter [Add Citation mode](#add-citation-mode)
+* [select a citation](#a-citation-is-being-viewed) (if there are any)
 
 ##### Add Citation mode
 
-A user enters this mode by mousing down in the document, dragging, and mousing up. In this mode, the "draft" citation is highlighted on the document but is not yet added to the list. The user is shown "accept" and "delete" buttons. They can:
+A user enters this mode by mousing down in the document and dragging. This is akin to selecting text in a word processor. The in-process citation is outlined using a distinct style. There are no drag handles or accept/reject buttons, it's just the outline.
 
-* Accept the citation (it is added to the list of citations and is now the selected citation)
-* Delete the citation (reverts to document viewing mode)
-* Resize the draft citation. The buttons go away. Logically it is as if the user has returned to their original drag of the citation.
+If the user mouses up without having selected any text, we return to [Document Viewing mode](#document-viewing-mode). Otherwise they are now in [Pending Citation mode](#pending-citation).
+
+##### Pending Citation
+
+In this mode, the pending citation is highlighted on the document but is not yet added to the list. It exists only on the client until accepted; leaving the document or question, or refreshing, discards the unsaved draft. The outline is the same as in [Add Citation](#add-citation-mode), but there are resize handles and the user is shown "accept" and "delete" buttons. They can:
+
+* Accept the citation (it is added to the list of citations and is now the [selected citation](#a-citation-is-being-viewed))
+* Delete the citation (reverts to [document viewing mode](#document-viewing-mode))
+* Resize the draft citation. The buttons go away. Logically it is as if the user has returned to their [original drag](#add-citation-mode) of the citation.
+
+The sidebar shows a separate, clearly labeled pending citation entry for navigation. Clicking it scrolls the viewer back to the draft highlight without accepting or changing the draft. The entry is distinct from the citation list and disappears when the draft is accepted or canceled.
+
+If the user starts dragging the mouse anywhere in the docuement other than the resize handles, we cancel the pending citation and return to [Add Citation mode](#add-citation-mode).
+
+Similarly, if the user selects a different citation the pending citation is canceled.
 
 ##### Citation modes
 
@@ -76,7 +88,7 @@ Whenever a citation is selected in the list we are in one of the citation modes
 
 The user has selected a citation from the citation list. Every citation has a document and a page range. The viewer shows a page from that document from within the indicated range, and highlights in the viewer the part of the citation present on that page.
 
-From here a user could choose to edit the text of the current citation, resize its bounds, select a different citation, or enter Add Citation mode.
+From here a user could choose to edit the text of the current citation, [resize its bounds](#resize-citation-modes), select a different citation, or enter [Add Citation mode](#add-citation-mode).
 
 Mousing over the highlighted citation reveals resize handles at the start and end of the citation. If a multi-page citation, the start handle is only available on the first page, and the end handle on the last.
 
@@ -86,13 +98,13 @@ If the citation is unreviewed, the user can accept or reject the citation
 
 ###### Resize citation modes
 
-The user starts the resizing process by dragging one of the resize handles. If they return it to its original place, the app returns to the citation viewing mode. Otherwise, the app enters resize mode. The original bounds are displayed along with the newly resized bounds, and there are "approve" and "revert" buttons.
+The user starts the resizing process by dragging one of the resize handles. If they return it to its original place, the app returns to the [citation viewing mode](#a-citation-is-being-viewed). Otherwise, the app enters resize mode. The original bounds are displayed along with the newly resized bounds, and there are "approve" and "revert" buttons.
 
 The user can:
 
 * continue to resize the citation by moving either resize handle. They can do this indefinitely.
-* approve the newly resized bounds, which updates the citation bounds (and excerpt) and returns the user to citation viewing mode with the newly resized citation selected
-* revert the resize, which returns the user to citation viewing mode with the selected citation reverted to its original state
+* approve the newly resized bounds, which updates the citation bounds (and excerpt) and returns the user to [citation viewing mode](#a-citation-is-being-viewed) with the newly resized citation selected
+* revert the resize, which returns the user to [citation viewing mode](#a-citation-is-being-viewed) with the selected citation reverted to its original state
 
 ### Answer mode
 
@@ -104,6 +116,6 @@ The user can:
 
 * answer the question
 * edit an answered question
-* return to Review mode
+* return to [Review mode](#review-mode)
 
 When a question is newly answered, or is being edited, the app is in a modal state. The user must confirm or cancel their answer/change before they can leave Answer mode.

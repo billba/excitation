@@ -277,6 +277,23 @@ h1 {
   }
 }
 
+.pending-citation {
+  grid-column: 2 / 6;
+  min-width: 0;
+  text-align: left;
+  padding: 6px;
+  border: 1px dashed var(--color-highlight);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+
+  span {
+    display: block;
+    white-space: nowrap;
+    overflow: clip;
+  }
+}
+
 .page-header {
   padding: 3px 0 5px 0;
   grid-column-start: 1;
