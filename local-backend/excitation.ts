@@ -107,6 +107,11 @@ export type Event =
       creator: string;
     }
   | {
+      type: "deleteCitation";
+      citationId: string;
+      creator: string;
+    }
+  | {
       type: "updateBounds";
       citationId: string;
       bounds: Bounds[];
@@ -238,6 +243,19 @@ export async function dispatchEvent(event: Event) {
 
       citation.review = event.review;
       break;
+    }
+
+    case "deleteCitation": {
+      for (const form of forms) {
+        for (const citations of form.citations) {
+          const index = citations.findIndex(citation => citation.citationId === event.citationId);
+          if (index !== -1) {
+            citations.splice(index, 1);
+            return;
+          }
+        }
+      }
+      throw new Error(`Citation ${event.citationId} not found`);
     }
 
     case "updateExcerpt": {

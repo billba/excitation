@@ -22,6 +22,11 @@ export type Event =
     creator: string;
   }
   | {
+    type: "deleteCitation";
+    citationId: string;
+    creator: string;
+  }
+  | {
     type: "updateReview";
     citationId: string;
     review: Review;

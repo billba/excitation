@@ -215,6 +215,9 @@ export function Sidebar() {
                 asyncState.event.excerpt !== undefined && (
                   <p role="alert">Citation resize save failed: {asyncState.error}. Retry or revert to the editable resize.</p>
                 )}
+              {asyncState.status === "error" && asyncState.event.type === "deleteCitation" && (
+                <p role="alert">Citation delete failed: {asyncState.error}. Retry or revert to keep it.</p>
+              )}
               &nbsp;
               <button onClick={dispatchHandler({ type: "asyncRetry" })}>
                 Retry

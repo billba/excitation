@@ -203,6 +203,10 @@ export type Action =
     type: "deleteCitation";
   }
   | {
+    type: "errorDeleteCitation";
+    citationId: string;
+  }
+  | {
     type: "cancelSelection";
   };
 
@@ -467,6 +471,11 @@ export type Event =
     formId: number;
     questionId: number;
     answer: string;
+    creator: string;
+  }
+  | {
+    type: "deleteCitation";
+    citationId: string;
     creator: string;
   }
   | {

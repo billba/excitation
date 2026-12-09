@@ -330,8 +330,9 @@ export const stateAtom = atom<State, [Action], void>(
     if (prevState.formStatus === FormStatus.Loaded &&
       prevState.asyncState.status !== "idle" &&
       (prevState.asyncState.event.type === "addCitation" ||
+        prevState.asyncState.event.type === "deleteCitation" ||
         (prevState.asyncState.event.type === "updateBounds" && prevState.asyncState.event.excerpt !== undefined)) &&
-      !["asyncLoading", "asyncSuccess", "asyncError", "asyncRetry", "asyncRevert", "errorAddSelection", "errorUpdateBounds", "setViewerSize"].includes(action.type)) {
+      !["asyncLoading", "asyncSuccess", "asyncError", "asyncRetry", "asyncRevert", "errorAddSelection", "errorDeleteCitation", "errorUpdateBounds", "setViewerSize"].includes(action.type)) {
       console.warn("Cannot change the citation while it is being saved");
       return;
     }
@@ -532,6 +533,29 @@ export const stateAtom = atom<State, [Action], void>(
                 };
               }
 
+              function removeCitation(citationId: string) {
+                const { documentId, pageNumber } = state.ux as BaseDocumentModeState;
+                const citations = questions[state.ux.questionIndex].citations;
+                const citationIndex = citations.findIndex(citation => citation.citationId === citationId);
+                if (citationIndex === -1) {
+                  console.error(`Cannot delete citation: citation with ID ${citationId} not found`);
+                  return;
+                }
+                citations.splice(citationIndex, 1);
+                const nextCitation = findNextUnreviewedCitation(citations, documentId, pageNumber);
+                if (nextCitation) {
+                  selectCitation(nextCitation.citationId);
+                } else {
+                  state.ux = {
+                    mode: ApplicationMode.ViewingDocument,
+                    questionIndex: state.ux.questionIndex,
+                    documentId,
+                    pageNumber,
+                    largeAnswerPanel: state.ux.largeAnswerPanel,
+                  };
+                }
+              }
+
               function selectQuestion(questionIndex: number) {
                 // First save the answer panel state
                 const largeAnswerPanel = questions[questionIndex].answer === undefined ? undefined : true;
@@ -682,6 +706,19 @@ export const stateAtom = atom<State, [Action], void>(
 
                 case "enterResizingCitationMode":
                 case "selectResizeHandle": {
+                  if (action.type === "selectResizeHandle" &&
+                    state.ux.mode === ApplicationMode.PendingCitation) {
+                    const ux = state.ux;
+                    const endpoints = resizeEndpoints(docFromId[ux.documentId].di, ux.pageNumber, ux.bounds);
+                    if (!endpoints) return;
+                    const handle = action.handle ?? ResizeHandle.End;
+                    state.ux = {
+                      ...ux,
+                      mode: ApplicationMode.SelectingNewCitation,
+                      start: handle === ResizeHandle.Start ? endpoints.end : endpoints.start,
+                    };
+                    break;
+                  }
                   const citation = getCitation(state);
                   if (isAsyncing || !canResizeCitation(citation) ||
                     (state.ux.mode !== ApplicationMode.ViewingCitation && !isResizeMode(state.ux))) {
@@ -901,6 +938,9 @@ export const stateAtom = atom<State, [Action], void>(
                       selectCitation(citation.citationId);
                     }
                   }
+                  if (asyncState.event.type === "deleteCitation") {
+                    removeCitation(asyncState.event.citationId);
+                  }
                   const { uxAtError } = asyncState;
                   console.log("async success", uxAtError);
                   if (uxAtError && !isAddingCitation && !isSavingResize) {
@@ -1061,54 +1101,32 @@ export const stateAtom = atom<State, [Action], void>(
                     break;
                   }
                   if (action.type === "discardPendingCitation") break;
-                  // Can only delete citation when in ViewingCitation mode
                   if (state.ux.mode !== ApplicationMode.ViewingCitation) {
                     console.warn("Can only delete citation when in ViewingCitation mode");
                     return;
                   }
-
-                  const { documentId, pageNumber } = state.ux;
-
-                  // Get the citation from the current context
                   const citation = getCitation(state as LoadedState)!;
-
-                  // Find the citation's index in the array
-                  const citations = questions[state.ux.questionIndex].citations;
-                  const citationIndex = citations.findIndex(c => c.citationId === citation.citationId);
-
-                  if (citationIndex === -1) {
-                    console.warn(`Cannot delete citation: citation with ID ${citation.citationId} not found`);
+                  if (!citation.userAdded) {
+                    console.warn("Can only delete user-added citations");
                     return;
                   }
-
-                  // Remove the citation from the array
-                  citations.splice(citationIndex, 1);
-
-                  // If there are still citations, try to select another one
-                  if (citations.length > 0) {
-                    // Find the next citation on the same document page if possible
-                    const nextCitation = findNextUnreviewedCitation(citations, documentId, pageNumber);
-                    if (nextCitation) {
-                      // Select the next unreviewed citation
-                      selectCitation(nextCitation.citationId);
-                      return;
-                    }
-                  }
-
-                  // If no citation to select, go back to document viewing mode
-                  state.ux = {
-                    mode: ApplicationMode.ViewingDocument,
-                    questionIndex: state.ux.questionIndex,
-                    documentId,
-                    pageNumber,
-                    largeAnswerPanel: state.ux.largeAnswerPanel
-                  };
-
-                  // TODO: Implement server-side deletion when API supports it
-                  // Currently there's no event type for deleting citations
-
-                  return;
+                  setAsync({
+                    event: {
+                      type: "deleteCitation",
+                      citationId: citation.citationId,
+                      creator: "client",
+                    },
+                    onError: {
+                      type: "errorDeleteCitation",
+                      citationId: citation.citationId,
+                    },
+                  });
+                  break;
                 }
+
+                case "errorDeleteCitation":
+                  selectCitation(action.citationId);
+                  break;
 
                 case "cancelSelection": {
                   // Can only cancel selection when in SelectingNewCitation mode

@@ -481,22 +481,6 @@ h1 {
   position: absolute;
   background-color: transparent;
   pointer-events: none;
-
-  .highlight-svg:hover {
-    opacity: 0.4;
-
-    + #floater {
-      opacity: 0.4;
-
-      .background {
-        color: transparent;
-      }
-    }
-
-    ~ .resize-handle {
-      opacity: 0.4;
-    }
-  }
 }
 
 .highlight-svg {
@@ -531,9 +515,6 @@ h1 {
   .citation-path-highlight {
     pointer-events: none;
   }
-
-  stroke-dasharray: 1,
-  2;
 }
 
 #floater {

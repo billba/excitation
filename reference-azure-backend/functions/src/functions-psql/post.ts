@@ -58,6 +58,13 @@ async function updateCitationReview(db: PostgresJsDatabase, citationId: string, 
   });
 }
 
+async function deleteCitation(db: PostgresJsDatabase, event: Extract<Event, { type: "deleteCitation" }>) {
+  const deleted = await db.delete(citationSchema)
+    .where(eq(citationSchema.citationId, event.citationId))
+    .returning({ citationId: citationSchema.citationId });
+  if (!deleted.length) throw new Error(`Citation ${event.citationId} not found`);
+}
+
 // Inserts into db event table
 async function insertAddEvent(db: PostgresJsDatabase, event: Event) {
   /* @ts-ignore */
@@ -150,6 +157,9 @@ export async function post(request: HttpRequest, context: InvocationContext): Pr
         break;
       case 'updateReview':
         await addReview(db, context, event);
+        break;
+      case 'deleteCitation':
+        await deleteCitation(db, event);
         break;
       case 'updateBounds':
         await updateBounds(db, context, event);

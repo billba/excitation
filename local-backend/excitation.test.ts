@@ -35,6 +35,24 @@ Deno.test("legacy bounds-only updates preserve excerpt and review", async () => 
   assertEquals(citation.review, review);
 });
 
+Deno.test("user-added citations can be deleted without persisting session-only origin state", async () => {
+  const formId = getClientFormFromBootstrap(0, 0);
+  const citationId = `${formId}-client-test`;
+  await dispatchEvent({
+    type: "addCitation", formId, questionId: 0, documentId: 0, citationId,
+    excerpt: "User citation", bounds, review: 1, creator: "client",
+  });
+  const added = getClientForm(formId).questions[0].citations.find(citation =>
+    citation.citationId === citationId);
+  assertEquals("userAdded" in added!, false);
+
+  await dispatchEvent({ type: "deleteCitation", citationId, creator: "client" });
+  assertEquals(
+    getClientForm(formId).questions[0].citations.some(citation => citation.citationId === citationId),
+    false,
+  );
+});
+
 Deno.test("missing citations and malformed paired updates are rejected without mutation", async () => {
   await assertRejects(() => dispatchEvent({
     type: "updateBounds", citationId: "missing", bounds,

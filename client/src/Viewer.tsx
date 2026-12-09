@@ -291,6 +291,24 @@ const floaterHeight = 32;
 const handleWidth = 6;
 const strokeWidth = 2;
 
+interface CitationResizeHandlesProps {
+  polygons: number[][];
+  onSelectHandle: (handle: ResizeHandle) => ((event: MouseEvent) => void) | undefined;
+}
+
+const citationResizeHandles = ({ polygons, onSelectHandle }: CitationResizeHandlesProps) => {
+  const start = polygons[0];
+  const end = polygons[polygons.length - 1];
+  return <>
+    <div className="resize-handle" id="start-resize" aria-label="Resize citation start" style={{
+      left: start[0] * multiple, top: start[1] * multiple - strokeWidth,
+    }} onMouseDown={onSelectHandle(ResizeHandle.Start)} />
+    <div className="resize-handle" id="end-resize" aria-label="Resize citation end" style={{
+      left: end[4] * multiple, top: end[5] * multiple - handleWidth - strokeWidth,
+    }} onMouseDown={onSelectHandle(ResizeHandle.End)} />
+  </>;
+};
+
 const PendingCitation = () => {
   const { ux, viewer } = useAppStateValue() as LoadedState;
   const { dispatchUnlessAsyncing } = useDispatchHandler();
@@ -302,7 +320,6 @@ const PendingCitation = () => {
   if (!polygons.length) return null;
 
   const start = polygons[0];
-  const end = polygons[polygons.length - 1];
   const highlightWidth = (start[4] - start[0]) * multiple;
   const floaterWidth = Math.max(160, highlightWidth);
   return (
@@ -326,12 +343,10 @@ const PendingCitation = () => {
           onClick={dispatchUnlessAsyncing({ type: "deleteCitation" })} />
         <div /><div />
       </div>
-      <div className="resize-handle" id="start-resize" style={{
-        left: start[0] * multiple, top: start[1] * multiple - strokeWidth,
-      }} />
-      <div className="resize-handle" id="end-resize" style={{
-        left: end[4] * multiple, top: end[5] * multiple - handleWidth - strokeWidth,
-      }} />
+      {citationResizeHandles({
+        polygons,
+        onSelectHandle: handle => dispatchUnlessAsyncing({ type: "selectResizeHandle", handle }),
+      })}
     </div>
   );
 };
@@ -364,8 +379,6 @@ const ViewerCitations = () => {
   // Prepare SVG highlighting and floater positioning
   
   const startPolygon = polygons[0];
-  const endPolygon = polygons[polygons.length - 1];
-
   // for now we'll center the floater on top of the top polygon
   const highlightWidth = (startPolygon[4] - startPolygon[0]) * multiple;
   const highlightMiddle = startPolygon[0] * multiple + highlightWidth / 2;
@@ -378,17 +391,6 @@ const ViewerCitations = () => {
     height: floaterHeight,
     color
   }
-
-  const startResizeStyle = {
-    left: startPolygon[0] * multiple,
-    top: startPolygon[1] * multiple - strokeWidth,
-  };
-
-  const endResizeStyle = {
-    left: endPolygon[4] * multiple,
-    top: endPolygon[5] * multiple - handleWidth - strokeWidth,
-  };
-
 
   const reviewCitation = (review: Review) =>
     dispatchUnlessAsyncing({
@@ -438,6 +440,17 @@ const ViewerCitations = () => {
       key="reject"
       classes="rejected off citation-control"
       onClick={reviewCitation(Review.Rejected)}
+    />
+  );
+
+  const Delete = () => (
+    <HoverableIcon
+      DefaultIcon={SubtractCircleRegular}
+      HoverIcon={SubtractCircleFilled}
+      MaskIcon={CircleFilled}
+      key="delete"
+      classes="rejected off citation-control"
+      onClick={dispatchUnlessAsyncing({ type: "deleteCitation" })}
     />
   );
 
@@ -492,7 +505,7 @@ const ViewerCitations = () => {
         {citationPrev ? <Prev /> : <div />}
         {review === Review.Unreviewed ? (
           <>
-            <Approve /> <Reject />
+            <Approve /> {citation.userAdded ? <Delete /> : <Reject />}
           </>
         ) : review === Review.Approved ? (
           <Approved />
@@ -502,12 +515,10 @@ const ViewerCitations = () => {
         {citationNext ? <Next /> : <div />}
         <div />
       </div>
-      {canResizeCitation(citation) && (<>
-        <div className="resize-handle" id="start-resize" style={startResizeStyle}
-          aria-label="Resize citation start" onMouseDown={dispatchUnlessAsyncing({ type: "selectResizeHandle", handle: ResizeHandle.Start })} />
-        <div className="resize-handle" id="end-resize" style={endResizeStyle}
-          aria-label="Resize citation end" onMouseDown={dispatchUnlessAsyncing({ type: "selectResizeHandle", handle: ResizeHandle.End })} />
-      </>)}
+      {canResizeCitation(citation) && citationResizeHandles({
+        polygons,
+        onSelectHandle: handle => dispatchUnlessAsyncing({ type: "selectResizeHandle", handle }),
+      })}
     </div>
   );
 };
@@ -520,7 +531,6 @@ const ResizeCitation = () => {
   const polygons = ux.currentBounds.filter(bound => bound.pageNumber === ux.pageNumber).map(bound => bound.polygon);
   const originals = ux.originalBounds.filter(bound => bound.pageNumber === ux.pageNumber).map(bound => bound.polygon);
   const start = polygons[0];
-  const end = polygons[polygons.length - 1];
   const color = colors[Review.Unreviewed];
   return (
     <div className={`viewer-citations resize-draft${ux.mode === ApplicationMode.ResizingCitation ? " resize-dragging" : ""}`}
@@ -548,12 +558,10 @@ const ResizeCitation = () => {
           <div /><div />
         </div>
       )}
-      <div className="resize-handle" id="start-resize" aria-label="Resize citation start" style={{
-        left: start[0] * multiple, top: start[1] * multiple - strokeWidth,
-      }} onMouseDown={dispatchUnlessAsyncing({ type: "selectResizeHandle", handle: ResizeHandle.Start })} />
-      <div className="resize-handle" id="end-resize" aria-label="Resize citation end" style={{
-        left: end[4] * multiple, top: end[5] * multiple - handleWidth - strokeWidth,
-      }} onMouseDown={dispatchUnlessAsyncing({ type: "selectResizeHandle", handle: ResizeHandle.End })} />
+      {citationResizeHandles({
+        polygons,
+        onSelectHandle: handle => dispatchUnlessAsyncing({ type: "selectResizeHandle", handle }),
+      })}
     </div>
   );
 };

@@ -112,6 +112,14 @@ async function addReview(db: DataSource, context: InvocationContext, event: Even
   }
 }
 
+async function deleteCitation(db: DataSource, context: InvocationContext, event: Extract<EventType, { type: "deleteCitation" }>) {
+  const result = await db.getRepository(Citation).delete({ citationId: event.citationId });
+  if (!result.affected) throw new Error(`Citation ${event.citationId} not found`);
+  context.log("Deleted citation:", event.citationId);
+  const deleteEvent = await insertAddEvent(db, event);
+  context.log("Created event:", deleteEvent);
+}
+
 async function updateAnswer(db: DataSource, answer: AnswerType) {
     const answerRepository = db.getRepository(Answer);
     answerRepository.save(answer);
@@ -168,6 +176,9 @@ export async function post(request: HttpRequest, context: InvocationContext): Pr
         break;
       case 'updateReview':
         await addReview(dataSource, context, event);
+        break;
+      case 'deleteCitation':
+        await deleteCitation(dataSource, context, event);
         break;
       case 'updateBounds':
         await updateBounds(dataSource, context, event);

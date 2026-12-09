@@ -47,7 +47,20 @@ const doc: FormDocument = {
     status: "succeeded", createdDateTime: "", lastUpdatedDateTime: "",
     analyzeResult: {
       apiVersion: "", modelId: "", stringIndexType: "",
-      pages: [], tables: [], paragraphs: [], styles: [],
+      pages: [{
+        pageNumber: 1, width: 8, height: 11, unit: "inch", angle: 0,
+        spans: [], lines: [],
+        words: [
+          { content: "draft", polygon: [1, 1, 1.4, 1, 1.4, 1.4, 1, 1.4], confidence: 1,
+            span: { offset: 0, length: 5 } },
+          { content: "text", polygon: [1.6, 1.6, 2, 1.6, 2, 2, 1.6, 2], confidence: 1,
+            span: { offset: 6, length: 4 } },
+        ],
+        regions: [{
+          polygon: [1, 1, 2, 1, 2, 2, 1, 2], wordIndices: [0, 1],
+          lineIndices: [0, 0], paragraphIndex: 0,
+        }],
+      }], tables: [], paragraphs: [], styles: [],
     },
   },
 };
@@ -334,6 +347,35 @@ describe("pending citations", () => {
         },
       );
 
+      it("lets a saved user-added citation be approved or deleted after approval is reopened", () => {
+        load({ ...original, review: Review.Approved, userAdded: true });
+        const approved = findElement(overlay(), element =>
+          typeof element.type === "function" && element.type.name === "Approved");
+        if (!approved) throw new Error("Missing approved control");
+        const approvedIcon = (approved.type as () => ReactElement)();
+        approvedIcon.props.onClick({ stopPropagation: vi.fn() });
+        expect(loaded().questions[0].citations[0].review).toBe(Review.Unreviewed);
+        send({ type: "asyncLoading" });
+        send({ type: "asyncSuccess" });
+
+        const remove = findElement(overlay(), element =>
+          typeof element.type === "function" && element.type.name === "Delete");
+        if (!remove) throw new Error("Missing delete control");
+        const removeIcon = (remove.type as () => ReactElement)();
+        const event = { stopPropagation: vi.fn() };
+        removeIcon.props.onClick(event);
+        expect(event.stopPropagation).toHaveBeenCalledOnce();
+        expect(loaded().asyncState).toMatchObject({
+          status: "pending",
+          event: { type: "deleteCitation", citationId: "saved", creator: "client" },
+        });
+        expect(loaded().questions[0].citations).toHaveLength(1);
+        send({ type: "asyncLoading" });
+        send({ type: "asyncSuccess" });
+        expect(loaded().questions[0].citations).toHaveLength(0);
+        expect(loaded().asyncState.status).toBe("idle");
+      });
+
       it("wires handle propagation, mode-specific controls, and outside release cleanup", () => {
         const listeners = new Map<string, () => void>();
         const removeEventListener = vi.fn();
@@ -476,6 +518,28 @@ describe("pending citations", () => {
       excerpt: "draft text",
       bounds: [{ pageNumber: 1, polygon: [1, 1, 2, 1, 2, 2, 1, 2] }],
     });
+  });
+
+  it.each([
+    { handle: ResizeHandle.Start, handleId: "start-resize", anchor: { x: 1.8, y: 1.8 } },
+    { handle: ResizeHandle.End, handleId: "end-resize", anchor: { x: 1.2, y: 1.2 } },
+  ])("keeps the opposite endpoint fixed when resizing pending handle $handle", ({ handleId, anchor }) => {
+    draft();
+    const viewer = renderViewer();
+    const draftElement = findElement(viewer, element =>
+      typeof element.type === "function" && element.type.name === "PendingCitation");
+    if (!draftElement) throw new Error("Missing pending citation");
+    const controls = (draftElement.type as () => ReactElement)();
+    const resizeHandle = findElement(controls, element => element.props.id === handleId);
+    if (!resizeHandle) throw new Error(`Missing ${handleId}`);
+    const event = { stopPropagation: vi.fn() };
+    resizeHandle.props.onMouseDown(event);
+    expect(event.stopPropagation).toHaveBeenCalledOnce();
+    const ux = loadedState().ux;
+    expect(ux.mode).toBe(ApplicationMode.SelectingNewCitation);
+    if (ux.mode !== ApplicationMode.SelectingNewCitation) throw new Error("Resize did not start");
+    expect(ux.start.x).toBeCloseTo(anchor.x);
+    expect(ux.start.y).toBeCloseTo(anchor.y);
   });
 
   it("saves one approved citation on explicit acceptance and selects it on success", () => {
