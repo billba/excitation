@@ -90,7 +90,7 @@ The user has selected a citation from the citation list. Every citation has a do
 
 From here a user could choose to edit the text of the current citation, [resize its bounds](#resize-citation-modes), select a different citation, or enter [Add Citation mode](#add-citation-mode).
 
-Mousing over the highlighted citation reveals resize handles at the start and end of the citation. If a multi-page citation, the start handle is only available on the first page, and the end handle on the last.
+Selecting an unreviewed single-page citation shows resize handles at its start and end, without requiring the mouse to hover over it. Approved, rejected, and multi-page citations have no resize handles. A reviewed single-page citation must first be unreviewed before it can be resized.
 
 If the citation has already been accepted or rejected, the current review status is shown. The user can "unreview" the citation.
 
@@ -98,13 +98,23 @@ If the citation is unreviewed, the user can accept or reject the citation
 
 ###### Resize citation modes
 
-The user starts the resizing process by dragging one of the resize handles. If they return it to its original place, the app returns to the [citation viewing mode](#a-citation-is-being-viewed). Otherwise, the app enters resize mode. The original bounds are displayed along with the newly resized bounds, and there are "approve" and "revert" buttons.
+These modes apply only to existing saved, unreviewed, single-page citations, not to an unsaved Pending Citation.
+
+**Resizing Citation** is the active drag of either endpoint handle. The original bounds appear as a subdued dashed outline alongside the proposed bounds. Approve/revert controls are hidden during the drag. The opposite endpoint stays fixed for each drag, and selection snaps to words on the cited page.
+
+**Resize Pending** is the separate mode entered when a changed drag is released. It shows the original/proposed outlines, an accept (checkmark) button, and a revert button. Dragging either handle again returns to Resizing Citation while retaining the original snapshot. Releasing at the original word selection returns to [citation viewing mode](#a-citation-is-being-viewed), preserving the original excerpt even if it was manually edited.
+
+Only unreviewed citations can be resized, so starting or canceling a resize does not change review status. The citation remains unreviewed and its original bounds and excerpt remain unchanged until approval; no review-status snapshot or rollback is needed.
 
 The user can:
 
 * continue to resize the citation by moving either resize handle. They can do this indefinitely.
-* approve the newly resized bounds, which updates the citation bounds (and excerpt) and returns the user to [citation viewing mode](#a-citation-is-being-viewed) with the newly resized citation selected
+* approve the newly resized bounds, which saves the citation bounds, excerpt, and approved review status together and returns the user to [citation viewing mode](#a-citation-is-being-viewed) with the newly resized citation selected
 * revert the resize, which returns the user to [citation viewing mode](#a-citation-is-being-viewed) with the selected citation reverted to its original state
+
+Revert, selecting outside the citation, choosing another citation/document/question, navigating to another page, or beginning a new citation discards the proposal without a request. Staying on the cited page or clicking inside the original/proposed citation does not discard it.
+
+Approval sends one combined update and blocks conflicting actions until it finishes. The saved citation changes only on success. A failure displays the server's reason and retains Resize Pending; Retry resends the same update, while the error Revert restores the editable proposal. The proposal's own Revert then discards it.
 
 ### Answer mode
 

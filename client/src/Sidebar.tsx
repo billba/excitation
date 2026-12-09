@@ -211,6 +211,10 @@ export function Sidebar() {
                   despite the error. Check the backend before retrying to avoid duplicates.
                 </p>
               )}
+              {asyncState.status === "error" && asyncState.event.type === "updateBounds" &&
+                asyncState.event.excerpt !== undefined && (
+                  <p role="alert">Citation resize save failed: {asyncState.error}. Retry or revert to the editable resize.</p>
+                )}
               &nbsp;
               <button onClick={dispatchHandler({ type: "asyncRetry" })}>
                 Retry

@@ -111,7 +111,7 @@ export type Event =
       citationId: string;
       bounds: Bounds[];
       creator: string;
-    };
+    } & ({ excerpt?: never; review?: never } | { excerpt: string; review: Review });
 
 export const createCitationId = (formId: number, creator: string) => {
   return formId + "-" + creator + "-" + Date.now();
@@ -270,10 +270,23 @@ export async function dispatchEvent(event: Event) {
     }
 
     case "updateBounds": {
+      if (("excerpt" in event || "review" in event) &&
+        (typeof event.excerpt !== "string" ||
+          ![Review.Unreviewed, Review.Approved, Review.Rejected].some(review => review === event.review))) {
+        throw new Error("Bounds updates require both excerpt and a valid review status");
+      }
+      if (event.excerpt !== undefined && await isError())
+        throw new Error(
+          `Congratulations, you asked for an error and you got one!`
+        );
       const citation = findCitation(event.citationId);
       if (!citation) throw new Error(`Citation ${event.citationId} not found`);
 
       citation.bounds = event.bounds;
+      if (event.excerpt !== undefined) {
+        citation.excerpt = event.excerpt;
+        citation.review = event.review;
+      }
       break;
     }
 

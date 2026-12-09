@@ -4,9 +4,10 @@ import { useEffect, useRef, useState, type MouseEvent, type ReactElement, isVali
 import { Viewer } from "./Viewer";
 import { Sidebar } from "./Sidebar";
 import { stateAtom, useAppState, useAppStateValue, useAsyncStateMachine, useDispatchAppState } from "./State";
-import { ApplicationMode, FormStatus, Review, type Action, type Citation, type FormDocument, type State } from "./Types";
+import { ApplicationMode, FormStatus, Review, ResizeHandle, type Action, type Citation, type FormDocument, type State } from "./Types";
 
 const useAtomMock = vi.hoisted(() => vi.fn<() => [State, (action: Action) => void]>());
+const diMock = vi.hoisted(() => ({ real: false }));
 
 vi.mock("react", async (importOriginal) => ({
   ...await importOriginal<typeof import("react")>(),
@@ -28,11 +29,16 @@ vi.mock("./State", async (importOriginal) => ({
   useDispatchAppState: vi.fn(),
   useDocFromId: () => ({ 1: { pdfUrl: "test.pdf" } }),
 }));
-vi.mock("./di", async (importOriginal) => ({
-  ...await importOriginal<typeof import("./di")>(),
-  rangeToSummary: () => ({ excerpt: "draft text" }),
-  summaryToBounds: () => [{ pageNumber: 1, polygon: [1, 1, 2, 1, 2, 2, 1, 2] }],
-}));
+vi.mock("./di", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./di")>();
+  return {
+    ...actual,
+    rangeToSummary: (...args: Parameters<typeof actual.rangeToSummary>) =>
+      diMock.real ? actual.rangeToSummary(...args) : { excerpt: "draft text" },
+    summaryToBounds: (...args: Parameters<typeof actual.summaryToBounds>) =>
+      diMock.real ? actual.summaryToBounds(...args) : [{ pageNumber: 1, polygon: [1, 1, 2, 1, 2, 2, 1, 2] }],
+  };
+});
 
 const bounds = [{ pageNumber: 1, polygon: [0, 0, 1, 0, 1, 1, 0, 1] }];
 const doc: FormDocument = {
@@ -97,6 +103,7 @@ describe("pending citations", () => {
   }
 
   beforeEach(() => {
+    diMock.real = false;
     store = createStore();
     setMouseDown.mockReset();
     vi.mocked(useRef).mockReturnValue({
@@ -116,6 +123,320 @@ describe("pending citations", () => {
     });
   });
 
+  describe("saved citation resizing", () => {
+      let store: ReturnType<typeof createStore>;
+      const rect = (left: number, top: number, right: number, bottom: number) =>
+        [left, top, right, top, right, bottom, left, bottom];
+      const originalBounds = [
+        { pageNumber: 1, polygon: rect(2, 1, 3.8, 1.5) },
+        { pageNumber: 1, polygon: rect(1, 2, 1.8, 2.5) },
+      ];
+      const original: Citation = {
+        citationId: "saved", documentId: 1, review: Review.Unreviewed,
+        excerpt: "Manually edited excerpt", bounds: originalBounds,
+      };
+      const fixture: FormDocument = {
+        ...doc,
+        di: {
+          ...doc.di,
+          analyzeResult: {
+            ...doc.di.analyzeResult,
+            pages: [{
+              pageNumber: 1, width: 8, height: 11, unit: "inch", angle: 0, spans: [], lines: [],
+              words: ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot"].map((content, i) => ({
+                content, polygon: rect(i % 3 + 1, i < 3 ? 1 : 2, i % 3 + 1.8, i < 3 ? 1.5 : 2.5),
+                confidence: 1, span: { offset: i * 10, length: content.length },
+              })),
+              regions: [
+                { polygon: [1, 1, 3.8, 1, 3.8, 1.5, 1, 1.5], wordIndices: [0, 2], lineIndices: [0, 0], paragraphIndex: 0 },
+                { polygon: [1, 2, 3.8, 2, 3.8, 2.5, 1, 2.5], wordIndices: [3, 5], lineIndices: [1, 1], paragraphIndex: 1 },
+              ],
+            }],
+          },
+        },
+      };
+      const send = (action: Action) => store.set(stateAtom, action);
+      function loaded() {
+        const state = store.get(stateAtom);
+        if (state.formStatus !== FormStatus.Loaded) throw new Error("Form not loaded");
+        return state;
+      }
+      function load(citation = original, document = fixture) {
+        store = createStore();
+        send({ type: "loadForm" });
+        send({
+          type: "loadFormSuccess", questionIndex: 0, docs: [document],
+          form: {
+            metadata: { formId: 1, formName: "test", templateName: "test" },
+            questions: [0, 1].map(questionId => ({ questionId, text: "Question", citations: [{ ...citation }] })),
+          },
+        });
+        send({ type: "selectCitation", citationId: citation.citationId });
+      }
+      function move(x: number, y: number) {
+        send({ type: "updateResizeDrag", currentPointerPosition: { x, y } });
+      }
+      function pending() {
+        send({ type: "selectResizeHandle", handle: ResizeHandle.End });
+        move(2.4, 2.25);
+        send({ type: "stopResizeDrag" });
+        expect(loaded().ux.mode).toBe(ApplicationMode.ResizePending);
+      }
+      function viewer() {
+        vi.mocked(useState).mockReturnValue([setMouseDown.mock.lastCall?.[0], setMouseDown]);
+        vi.mocked(useAppState).mockReturnValue([loaded(), send]);
+        vi.mocked(useAppStateValue).mockReturnValue(loaded());
+        vi.mocked(useDispatchAppState).mockReturnValue(send);
+        return Viewer();
+      }
+      function overlay() {
+        const element = findElement(viewer(), element =>
+          typeof element.type === "function" && ["ViewerCitations", "ResizeCitation"].includes(element.type.name));
+        if (!element) throw new Error("Missing citation overlay");
+        return (element.type as () => ReactElement)();
+      }
+      beforeEach(() => {
+        diMock.real = true;
+        vi.mocked(useEffect).mockReset();
+        load();
+      });
+
+      it("keeps a fixed opposite endpoint across repeated and alternate multi-polygon drags", () => {
+        send({ type: "selectResizeHandle", handle: ResizeHandle.Start });
+        expect(loaded().ux.mode).toBe(ApplicationMode.ResizingCitation);
+        move(1.4, 1.25);
+        expect(loaded().ux).toMatchObject({
+          selectedExcerpt: "Alpha Bravo Charlie Delta",
+          currentBounds: [
+            { pageNumber: 1, polygon: rect(1, 1, 3.8, 1.5) },
+            { pageNumber: 1, polygon: rect(1, 2, 1.8, 2.5) },
+          ],
+        });
+        move(3.4, 1.25);
+        expect(loaded().ux).toMatchObject({ selectedExcerpt: "Charlie Delta" });
+        send({ type: "stopResizeDrag" });
+        send({ type: "selectResizeHandle", handle: ResizeHandle.End });
+        move(3.4, 2.25);
+        expect(loaded().ux).toMatchObject({
+          selectedExcerpt: "Charlie Delta Echo Foxtrot", originalExcerpt: original.excerpt,
+          originalBounds,
+        });
+        send({ type: "stopResizeDrag" });
+        send({ type: "selectResizeHandle", handle: ResizeHandle.Start });
+        send({ type: "stopResizeDrag" });
+        expect(loaded().ux.mode).toBe(ApplicationMode.ResizePending);
+        expect(loaded().questions[0].citations[0]).toEqual(original);
+        expect(loaded().asyncState.status).toBe("idle");
+      });
+
+      it.each(["click", "original", "cancel", "selectCitation", "nextPage", "gotoQuestion", "enterIdleMode", "setSelectionStart", "startEditExcerpt"] as const)(
+        "discards without changing saved data or emitting events on %s", action => {
+          if (action === "click") {
+            send({ type: "selectResizeHandle", handle: ResizeHandle.Start });
+            send({ type: "stopResizeDrag" });
+          } else {
+            pending();
+            if (action === "original") {
+              send({ type: "selectResizeHandle", handle: ResizeHandle.End });
+              move(1.4, 2.25);
+              send({ type: "stopResizeDrag" });
+            } else if (action === "cancel") send({ type: "cancelResize" });
+            else if (action === "gotoQuestion") send({ type: action, questionIndex: 1 });
+            else if (action === "setSelectionStart") send({ type: action, start: { x: 1.4, y: 1.25 }, end: { x: 2.4, y: 1.25 } });
+            else send({ type: action });
+          }
+          expect(loaded().ux.mode).not.toBe(ApplicationMode.ResizePending);
+          expect(loaded().ux.mode).not.toBe(ApplicationMode.ResizingCitation);
+          expect(loaded().questions[0].citations[0]).toEqual(original);
+          expect(loaded().asyncState.status).toBe("idle");
+        },
+      );
+
+      it.each([Review.Approved, Review.Rejected, "multi-page", "invalid"] as const)(
+        "rejects ineligible entry for %s", eligibility => {
+          const citation = { ...original };
+          if (typeof eligibility === "number") citation.review = eligibility;
+          else citation.bounds = eligibility === "multi-page"
+            ? [...originalBounds, { ...originalBounds[0], pageNumber: 3 }]
+            : [{ pageNumber: 1, polygon: [NaN] }];
+          load(citation);
+          const before = loaded();
+          send({ type: "selectResizeHandle", handle: ResizeHandle.Start });
+          send({ type: "enterResizingCitationMode" });
+          expect(loaded()).toEqual(before);
+        },
+      );
+
+      it("rejects unresolved endpoints and wordless pages while retaining the last proposal", () => {
+        pending();
+        send({ type: "goto", pageNumber: 1 });
+        expect(loaded().ux.mode).toBe(ApplicationMode.ResizePending);
+        send({ type: "selectResizeHandle", handle: ResizeHandle.Start });
+        const before = loaded();
+        move(NaN, 1);
+        expect(loaded()).toEqual(before);
+        const wordless = structuredClone(fixture);
+        wordless.di.analyzeResult.pages[0].words = [];
+        load(original, wordless);
+        const noWords = loaded();
+        send({ type: "selectResizeHandle", handle: ResizeHandle.End });
+        expect(loaded()).toEqual(noWords);
+        expect(loaded().asyncState.status).toBe("idle");
+        const incomplete = structuredClone(fixture);
+        incomplete.di.analyzeResult.pages[0].regions![1].wordIndices = [3, 4];
+        for (const handle of [ResizeHandle.Start, ResizeHandle.End]) {
+          load(original, incomplete);
+          pending();
+          send({ type: "selectResizeHandle", handle });
+          const previous = loaded();
+          move(3.4, 2.25);
+          expect(loaded()).toEqual(previous);
+        }
+      });
+
+      it.each([Review.Unreviewed, Review.Approved, Review.Rejected, "multi-page"] as const)(
+        "renders saved handles only when eligible: %s", eligibility => {
+          const citation = { ...original };
+          if (typeof eligibility === "number") citation.review = eligibility;
+          else citation.bounds = [1, 2, 3].map(pageNumber => ({ ...originalBounds[0], pageNumber }));
+          load(citation);
+          for (const pageNumber of eligibility === "multi-page" ? [1, 2, 3] : [1]) {
+            send({ type: "goto", pageNumber });
+            expect(!!findElement(overlay(), element => element.props.id === "start-resize")).toBe(eligibility === Review.Unreviewed);
+            expect(!!findElement(overlay(), element => element.props.id === "end-resize")).toBe(eligibility === Review.Unreviewed);
+          }
+        },
+      );
+
+      it("wires handle propagation, mode-specific controls, and outside release cleanup", () => {
+        const listeners = new Map<string, () => void>();
+        const removeEventListener = vi.fn();
+        const cleanups: (() => void)[] = [];
+        vi.stubGlobal("window", {
+          addEventListener: (name: string, handler: () => void) => listeners.set(name, handler),
+          removeEventListener,
+        });
+        vi.mocked(useEffect).mockImplementation(effect => {
+          const cleanup = effect();
+          if (cleanup) cleanups.push(cleanup);
+        });
+        const event = { stopPropagation: vi.fn() };
+        expect(overlay().props.className).not.toContain("resize-dragging");
+        const handle = findElement(overlay(), element => element.props.id === "end-resize")!;
+        handle.props.onMouseDown(event);
+        expect(event.stopPropagation).toHaveBeenCalledOnce();
+        expect(loaded().ux.mode).toBe(ApplicationMode.ResizingCitation);
+        expect(overlay().props.className).toContain("resize-dragging");
+        expect(findElement(overlay(), element => element.props["aria-label"] === "Approve resize")).toBeUndefined();
+        expect(findElement(overlay(), element => element.props.className === "highlight-svg resize-original-svg")).toBeDefined();
+        move(2.4, 2.25);
+        listeners.get("mouseup")!();
+        expect(loaded().ux.mode).toBe(ApplicationMode.ResizePending);
+        expect(overlay().props.className).not.toContain("resize-dragging");
+        const floater = findElement(overlay(), element => element.props.id === "floater")!;
+        const buttons = floater.props.children.filter((element: ReactElement) => element.type === "button");
+        expect(buttons.map((button: ReactElement) => button.props["aria-label"])).toEqual([
+          "Approve resize", "Revert resize",
+        ]);
+        const revert = findElement(overlay(), element => element.props["aria-label"] === "Revert resize")!;
+        revert.props.onClick(event);
+        expect(loaded().ux.mode).toBe(ApplicationMode.ViewingCitation);
+        expect(overlay().props.className).not.toContain("resize-dragging");
+        for (const cleanup of cleanups) cleanup();
+        expect(removeEventListener).toHaveBeenCalledWith("mouseup", expect.any(Function));
+        vi.unstubAllGlobals();
+      });
+
+      it("preserves inside clicks and cancels outside selection before starting a new drag", () => {
+        pending();
+        viewer().props.onMouseDown({ clientX: 2.4 * 72, clientY: 1.25 * 72 });
+        expect(loaded().ux.mode).toBe(ApplicationMode.ResizePending);
+        viewer().props.onMouseDown({ clientX: 0, clientY: 0 });
+        expect(loaded().ux.mode).toBe(ApplicationMode.ViewingDocument);
+        viewer().props.onMouseMove({ clientX: 100, clientY: 100 });
+        expect(loaded().ux.mode).toBe(ApplicationMode.SelectingNewCitation);
+        expect(loaded().questions[0].citations[0]).toEqual(original);
+        expect(loaded().asyncState.status).toBe("idle");
+      });
+
+      it("sends exactly one combined approval and commits the same citation only on success", async () => {
+        const fetchMock = vi.fn().mockResolvedValue(new Response("", { status: 200 }));
+        vi.stubGlobal("fetch", fetchMock);
+        vi.mocked(useEffect).mockImplementation(effect => { effect(); });
+        vi.mocked(useRef).mockReturnValue({ current: false });
+        useAtomMock.mockImplementation(() => [loaded(), send]);
+        send({ type: "completeResize" });
+        send({ type: "selectResizeHandle", handle: ResizeHandle.End });
+        send({ type: "completeResize" });
+        useAsyncStateMachine();
+        expect(fetchMock).not.toHaveBeenCalled();
+        move(2.4, 2.25);
+        send({ type: "stopResizeDrag" });
+        send({ type: "completeResize" });
+        const saving = loaded();
+        expect(saving.ux.mode).toBe(ApplicationMode.ResizePending);
+        expect(saving.questions[0].citations[0]).toEqual(original);
+        for (const action of [{ type: "completeResize" }, { type: "nextPage" }, { type: "selectCitation" }] as const) {
+          send(action);
+          expect(loaded()).toEqual(saving);
+        }
+        useAsyncStateMachine();
+        await vi.waitFor(() => expect(loaded().asyncState.status).toBe("idle"));
+        expect(fetchMock).toHaveBeenCalledOnce();
+        const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+        expect(body).toEqual([{
+          type: "updateBounds", citationId: "saved", creator: "client",
+          excerpt: "Bravo Charlie Delta Echo", review: Review.Approved,
+          bounds: [
+            { pageNumber: 1, polygon: rect(2, 1, 3.8, 1.5) },
+            { pageNumber: 1, polygon: rect(1, 2, 2.8, 2.5) },
+          ],
+        }]);
+        expect(loaded().questions[0].citations).toHaveLength(1);
+        expect(loaded().questions[0].citations[0]).toEqual({
+          ...original, bounds: body[0].bounds, excerpt: body[0].excerpt, review: Review.Approved,
+        });
+        expect(loaded().ux).toMatchObject({
+          mode: ApplicationMode.ViewingCitation, citationId: "saved", documentId: 1,
+          citationHighlights: [{ pageNumber: 1, polygons: body[0].bounds.map((bound: { polygon: number[] }) => bound.polygon) }],
+        });
+        vi.unstubAllGlobals();
+      });
+
+      it("retains a failed draft with a resize alert, retries the same event, and supports two-stage revert", () => {
+        pending();
+        const draft = loaded().ux;
+        send({ type: "completeResize" });
+        const saving = loaded().asyncState;
+        if (saving.status !== "pending") throw new Error("Missing resize event");
+        send({ type: "asyncLoading" });
+        send({ type: "asyncError", error: "Resize network failure" });
+        send({ type: "errorUpdateBounds", citationId: "saved", questionIndex: 0 });
+        expect(loaded().ux).toEqual(draft);
+        viewer();
+        const alert = findElement(Sidebar(), element => element.props.role === "alert");
+        expect(alert?.props.children.join("")).toContain("Citation resize save failed: Resize network failure");
+        send({ type: "asyncRetry" });
+        expect(loaded().asyncState).toMatchObject({ status: "pending", event: saving.event });
+        send({ type: "asyncLoading" });
+        send({ type: "asyncError", error: "Still unavailable" });
+        send({ type: "asyncRevert" });
+        expect(loaded().ux).toEqual(draft);
+        expect(loaded().asyncState.status).toBe("idle");
+        send({ type: "cancelResize" });
+        expect(loaded().ux.mode).toBe(ApplicationMode.ViewingCitation);
+        expect(loaded().questions[0].citations[0]).toEqual(original);
+        pending();
+        send({ type: "completeResize" });
+        send({ type: "asyncLoading" });
+        send({ type: "asyncError", error: "Retryable" });
+        send({ type: "asyncRetry" });
+        send({ type: "asyncLoading" });
+        send({ type: "asyncSuccess" });
+        expect(loaded().ux.mode).toBe(ApplicationMode.ViewingCitation);
+        expect(loaded().questions[0].citations[0].review).toBe(Review.Approved);
+      });
+    });
   it("keeps a completed selection only in draft state until acceptance", () => {
     draft();
     expect(loadedState().questions[0].citations.map(c => c.citationId)).toEqual(["other"]);

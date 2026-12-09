@@ -1,5 +1,5 @@
 import { app, HttpRequest, HttpResponseInit, InvocationContext } from "@azure/functions";
-import { Bounds, Review, Event as EventType, Answer as AnswerType } from '../types'
+import { Bounds, Review, Event as EventType, Answer as AnswerType, validateBoundsUpdate } from '../types'
 import { DataSource } from 'typeorm';
 import { Citation } from "../entity/Citation";
 import { Event } from "../entity/Event";
@@ -32,13 +32,20 @@ async function insertCitation(db: DataSource, formId: number, questionId: number
 }
 
 // Updates db citation table
-async function updateCitationBounds(db: DataSource, citationId: string, bounds: Bounds[]) {
+async function updateCitationBounds(db: DataSource, event: Extract<EventType, { type: "updateBounds" }>) {
+  validateBoundsUpdate(event);
+  const { citationId, bounds } = event;
   const citationRepository = db.getRepository(Citation);
   const citationToUpdate = await citationRepository.findOne({
     where: { citationId: citationId },
-    select: ['citationId', 'excerpt', 'bounds']
+    select: ['citationId', 'excerpt', 'bounds', 'review']
   });
+  if (!citationToUpdate) throw new Error(`Citation ${citationId} not found`);
   citationToUpdate.bounds = JSON.parse(JSON.stringify(bounds));
+  if (event.excerpt !== undefined) {
+    citationToUpdate.excerpt = event.excerpt;
+    citationToUpdate.review = event.review;
+  }
   return await citationRepository.save(citationToUpdate);
 }
 
@@ -125,7 +132,7 @@ async function createAnswer(db: DataSource, formId: number, questionId: number, 
 //  - creating a new event
 async function updateBounds(db: DataSource, context: InvocationContext, event: EventType) {
   if (event.type === "updateBounds") {
-    let citation = await updateCitationBounds(db, event.citationId, event.bounds);
+    let citation = await updateCitationBounds(db, event);
     context.log("Updated citation:", citation);
     let updateEvent = await insertUpdateBoundsEvent(db, event);
     context.log("Created event:", updateEvent);

@@ -32,7 +32,7 @@ export type Event =
     citationId: string;
     bounds: Bounds[];
     creator: string;
-  }
+  } & ({ excerpt?: never; review?: never } | { excerpt: string; review: Review })
   | {
     type: "updateAnswer";
     questionId: number;
@@ -40,6 +40,14 @@ export type Event =
     answer: string;
     creator: string;
   };
+
+export function validateBoundsUpdate(event: Extract<Event, { type: "updateBounds" }>) {
+  if (("excerpt" in event || "review" in event) &&
+    (typeof event.excerpt !== "string" ||
+      ![Review.Unreviewed, Review.Approved, Review.Rejected].some(review => review === event.review))) {
+    throw new Error("Bounds updates require both excerpt and a valid review status");
+  }
+}
 
 interface Document {
   name: string;

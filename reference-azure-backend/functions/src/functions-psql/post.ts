@@ -3,7 +3,7 @@ import { drizzle, PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { eq } from 'drizzle-orm';
 import postgres from 'postgres';
 import { citationSchema, eventSchema } from '../schema'
-import { Bounds, Review, Event } from '../types'
+import { Bounds, Review, Event, validateBoundsUpdate } from '../types'
 
 export const createCitationId = (formId: number, creator: string) => {
   return formId + '-' + creator + '-' + Date.now();
@@ -30,15 +30,21 @@ async function insertCitation(db: PostgresJsDatabase, formId: number, questionId
 }
 
 // Updates db citation table
-async function updateCitationBounds(db: PostgresJsDatabase, citationId: string, bounds: Bounds[]) {
-  return db.update(citationSchema).set({
-    /* @ts-ignore */
+async function updateCitationBounds(db: PostgresJsDatabase, event: Extract<Event, { type: "updateBounds" }>) {
+  validateBoundsUpdate(event);
+  const { citationId, bounds } = event;
+  const updates = {
     bounds,
-  }).where(eq(citationSchema.citationId, citationId)).returning({
+    ...(event.excerpt !== undefined ? { excerpt: event.excerpt, review: event.review } : {}),
+  };
+  const updated = await db.update(citationSchema).set(updates).where(eq(citationSchema.citationId, citationId)).returning({
     citationId: citationSchema.citationId,
     excerpt: citationSchema.excerpt,
-    bounds: citationSchema.bounds
+    bounds: citationSchema.bounds,
+    review: citationSchema.review
   });
+  if (!updated.length) throw new Error(`Citation ${citationId} not found`);
+  return updated;
 }
 
 async function updateCitationReview(db: PostgresJsDatabase, citationId: string, review: Review) {
@@ -119,7 +125,7 @@ async function addReview(db: PostgresJsDatabase, context: InvocationContext, eve
 //  - creating a new event
 async function updateBounds(db: PostgresJsDatabase, context: InvocationContext, event: Event) {
   if (event.type === "updateBounds") {
-    let citation = await updateCitationBounds(db, event.citationId, event.bounds);
+    let citation = await updateCitationBounds(db, event);
     context.log("Updated citation:", citation);
     let updateEvent = await insertUpdateBoundsEvent(db, event);
     context.log("Created event:", updateEvent);

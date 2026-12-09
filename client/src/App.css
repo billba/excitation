@@ -709,12 +709,60 @@ h1 {
   pointer-events: auto;
   width: 6px;
   height: 6px;
+  cursor: nwse-resize;
+}
+
+body:has(.resize-dragging),
+body:has(.resize-dragging) * {
+  cursor: nwse-resize !important;
 }
 
 #start-resize {
-  transform: translateX(-100%);
+  transform: translate(-100%, -3px);
 }
 
 #end-resize {
-  transform: translateX(0%);
+  transform: translate(0%, 3px);
+}
+
+.resize-original-svg {
+  opacity: 0.45;
+  pointer-events: none;
+
+  .citation-path-highlight {
+    stroke-dasharray: 4 3;
+  }
+
+  .citation-area-highlight {
+    pointer-events: none;
+  }
+}
+
+.resize-draft {
+  .resize-handle {
+    visibility: visible;
+  }
+
+  #floater {
+    visibility: visible;
+  }
+}
+
+.resize-control {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+
+  .icon-container {
+    width: 100%;
+    height: 100%;
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: wait;
+  }
 }
