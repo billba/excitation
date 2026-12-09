@@ -229,6 +229,32 @@ describe("pending citations", () => {
         expect(loaded().asyncState.status).toBe("idle");
       });
 
+      it.each([
+        { handle: ResizeHandle.Start, pointer: { x: 5.4, y: 1.25 }, excerpt: "Bravo Charlie Delta Echo Foxtrot" },
+        { handle: ResizeHandle.End, pointer: { x: 1.4, y: 3.25 }, excerpt: "Alpha Bravo Charlie Delta Echo" },
+      ])("keeps the opposite word fixed for multiline bounds when dragging $handle", ({ handle, pointer, excerpt }) => {
+        const multiline = structuredClone(fixture);
+        const page = multiline.di.analyzeResult.pages[0];
+        const polygons = [
+          rect(4, 1, 4.8, 1.5), rect(5, 1, 5.8, 1.5),
+          rect(1, 2, 1.8, 2.5), rect(7, 2, 7.8, 2.5),
+          rect(1, 3, 1.8, 3.5), rect(2, 3, 2.8, 3.5),
+        ];
+        page.words.forEach((word, index) => { word.polygon = polygons[index]; });
+        page.regions = [{
+          polygon: [1, 1, 7.8, 1, 7.8, 3.5, 1, 3.5],
+          wordIndices: [0, 5], lineIndices: [0, 2], paragraphIndex: 0,
+        }];
+        load({ ...original, bounds: [{ pageNumber: 1, polygon: rect(1, 1, 7.8, 3.5) }] }, multiline);
+        send({ type: "selectResizeHandle", handle });
+        move(pointer.x, pointer.y);
+        expect(loaded().ux).toMatchObject({ selectedExcerpt: excerpt });
+        send({ type: "stopResizeDrag" });
+        send({ type: "selectResizeHandle", handle });
+        move(pointer.x, pointer.y);
+        expect(loaded().ux).toMatchObject({ selectedExcerpt: excerpt });
+      });
+
       it.each(["click", "original", "cancel", "selectCitation", "nextPage", "gotoQuestion", "enterIdleMode", "setSelectionStart", "startEditExcerpt"] as const)(
         "discards without changing saved data or emitting events on %s", action => {
           if (action === "click") {

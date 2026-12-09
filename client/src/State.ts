@@ -31,7 +31,7 @@ import {
   isResizeMode,
 } from "./StateUtils";
 import { createCitationId, returnTextPolygonsFromDI } from "./Utility";
-import { createPerPageRegions, summaryToBounds, rangeToSummary, findClosestWordIndex, Bounds, Point, DocIntResponse } from "./di";
+import { createPerPageRegions, summaryToBounds, rangeToSummary, findClosestWordIndex, comparePointToPolygon, toPolygon4, Bounds, Point, DocIntResponse } from "./di";
 import { BlobClient } from "@azure/storage-blob";
 
 export function togglePseudoBoolean(pb: PseudoBoolean): PseudoBoolean {
@@ -73,13 +73,20 @@ function boundsAreEqual(bounds1?: Bounds[], bounds2?: Bounds[]) {
     arraysAreEqual(b1.polygon, bounds2[index].polygon));
 }
 
-function resizeEndpoints(bounds: Bounds[]) {
-  const ordered = [...bounds].sort((a, b) => a.polygon[1] - b.polygon[1] || a.polygon[0] - b.polygon[0]);
-  const first = ordered[0].polygon;
-  const last = ordered[ordered.length - 1].polygon;
+function resizeEndpoints(di: DocIntResponse, pageNumber: number, bounds: Bounds[]) {
+  const page = di.analyzeResult.pages[pageNumber - 1];
+  const polygons = bounds.map(bound => toPolygon4(bound.polygon));
+  const points = page?.words.map(({ polygon }) => ({
+    x: (polygon[0] + polygon[2] + polygon[4] + polygon[6]) / 4,
+    y: (polygon[1] + polygon[3] + polygon[5] + polygon[7]) / 4,
+  })).filter(point => polygons.some(polygon => comparePointToPolygon(point, polygon) === 0));
+  if (!points?.length) {
+    console.warn("Cannot resize: citation bounds contain no text");
+    return;
+  }
   return {
-    start: { x: first[0] + (first[4] - first[0]) * 0.001, y: first[1] + (first[7] - first[1]) * 0.001 },
-    end: { x: last[4] - (last[4] - last[0]) * 0.001, y: last[5] - (last[5] - last[3]) * 0.001 },
+    start: points[0],
+    end: points[points.length - 1],
   };
 }
 
@@ -683,7 +690,8 @@ export const stateAtom = atom<State, [Action], void>(
                   }
                   const ux = state.ux;
                   const currentBounds = isResizeMode(ux) ? ux.currentBounds : citation!.bounds!;
-                  const endpoints = resizeEndpoints(currentBounds);
+                  const endpoints = resizeEndpoints(docFromId[ux.documentId].di, ux.pageNumber, currentBounds);
+                  if (!endpoints) return;
                   const original = resizeSummary(docFromId[ux.documentId].di, ux.pageNumber, endpoints.start, endpoints.end);
                   if (!original) return;
                   const handle = action.handle ?? ResizeHandle.End;
