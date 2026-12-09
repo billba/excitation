@@ -540,7 +540,7 @@ const ResizeCitation = () => {
             <HoverableIcon DefaultIcon={CheckmarkCircleRegular} HoverIcon={CheckmarkCircleFilled}
               MaskIcon={CircleFilled} classes="approved off citation-control" onClick={undefined} />
           </button>
-          <button type="button" className="resize-control" aria-label="Revert resize" disabled={isAsyncing}
+          <button type="button" className="resize-control revert-resize" aria-label="Revert resize" disabled={isAsyncing}
             onClick={dispatchUnlessAsyncing({ type: "cancelResize" })}>
             <HoverableIcon DefaultIcon={RevertCircleRegular} HoverIcon={RevertCircleFilled}
               MaskIcon={CircleFilled} classes="citation-control" onClick={undefined} />

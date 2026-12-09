@@ -726,12 +726,8 @@ body:has(.resize-dragging) * {
 }
 
 .resize-original-svg {
-  opacity: 0.45;
+  visibility: hidden;
   pointer-events: none;
-
-  .citation-path-highlight {
-    stroke-dasharray: 4 3;
-  }
 
   .citation-area-highlight {
     pointer-events: none;
@@ -739,12 +735,27 @@ body:has(.resize-dragging) * {
 }
 
 .resize-draft {
+  &:has(.revert-resize:hover:not(:disabled)) {
+    .resize-original-svg {
+      visibility: visible;
+    }
+
+    .resize-proposed-svg {
+      visibility: hidden;
+    }
+
+    .resize-handle {
+      visibility: hidden;
+    }
+  }
+
   .resize-handle {
     visibility: visible;
   }
 
   #floater {
     visibility: visible;
+    z-index: 901;
   }
 }
 

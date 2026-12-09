@@ -100,9 +100,9 @@ If the citation is unreviewed, the user can accept or reject the citation
 
 These modes apply only to existing saved, unreviewed, single-page citations, not to an unsaved Pending Citation.
 
-**Resizing Citation** is the active drag of either endpoint handle. The original bounds appear as a subdued dashed outline alongside the proposed bounds. Approve/revert controls are hidden during the drag. The opposite endpoint stays fixed for each drag, and selection snaps to words on the cited page. Anchors use the first and last covered words in reading order, not bounding-box corners, so multiline citations retain the opposite endpoint.
+**Resizing Citation** is the active drag of either endpoint handle. Only the proposed bounds are outlined, and approve/revert controls are hidden during the drag. The opposite endpoint stays fixed for each drag, and selection snaps to words on the cited page. Anchors use the first and last covered words in reading order, not bounding-box corners, so multiline citations retain the opposite endpoint.
 
-**Resize Pending** is the separate mode entered when a changed drag is released. It shows the original/proposed outlines, an accept (checkmark) button, and a revert button. Dragging either handle again returns to Resizing Citation while retaining the original snapshot. Releasing at the original word selection returns to [citation viewing mode](#a-citation-is-being-viewed), preserving the original excerpt even if it was manually edited.
+**Resize Pending** is the separate mode entered when a changed drag is released. It shows the proposed outline, an accept (checkmark) button, and a revert button. Hovering over revert temporarily shows the original outline instead and hides the resize handles. Dragging either handle again returns to Resizing Citation while retaining the original snapshot. Releasing at the original word selection returns to [citation viewing mode](#a-citation-is-being-viewed), preserving the original excerpt even if it was manually edited.
 
 Only unreviewed citations can be resized, so starting or canceling a resize does not change review status. The citation remains unreviewed and its original bounds and excerpt remain unchanged until approval; no review-status snapshot or rollback is needed.
 

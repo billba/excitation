@@ -365,6 +365,11 @@ describe("pending citations", () => {
           "Approve resize", "Revert resize",
         ]);
         const revert = findElement(overlay(), element => element.props["aria-label"] === "Revert resize")!;
+        expect(revert.props.className).toContain("revert-resize");
+        const preview = findElement(overlay(), element => element.props.className === "highlight-svg resize-original-svg")!;
+        const proposed = findElement(overlay(), element => element.props.className === "highlight-svg resize-proposed-svg")!;
+        expect(preview.props.polygons).toEqual(originalBounds.map(bound => bound.polygon));
+        expect(proposed.props.polygons).not.toEqual(preview.props.polygons);
         revert.props.onClick(event);
         expect(loaded().ux.mode).toBe(ApplicationMode.ViewingCitation);
         expect(overlay().props.className).not.toContain("resize-dragging");
