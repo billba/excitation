@@ -7,9 +7,12 @@ import {
   ViewingCitationModeState,
   EditingCitationModeState,
   SelectingNewCitationModeState,
+  PendingCitationModeState,
   ResizingCitationModeState,
+  ResizePendingModeState,
   LoadedState,
-  Citation
+  Citation,
+  Review,
 } from "./Types";
 
 // Type guard functions to check what mode the UX state is in
@@ -41,12 +44,27 @@ export function isResizingCitationMode(ux: UXState): ux is ResizingCitationModeS
   return ux.mode === ApplicationMode.ResizingCitation;
 }
 
+export function isResizeMode(ux: UXState): ux is ResizingCitationModeState | ResizePendingModeState {
+  return ux.mode === ApplicationMode.ResizingCitation || ux.mode === ApplicationMode.ResizePending;
+}
+
+export function canResizeCitation(citation?: Citation): boolean {
+  const bounds = citation?.bounds;
+  return citation?.review === Review.Unreviewed && !!bounds?.length &&
+    bounds.every(bound => Number.isInteger(bound.pageNumber) && bound.pageNumber > 0 &&
+      bound.pageNumber === bounds[0].pageNumber &&
+      bound.polygon.length === 8 && bound.polygon.every(Number.isFinite) &&
+      bound.polygon[4] > bound.polygon[0] && bound.polygon[5] > bound.polygon[1]);
+}
+
 // Helper to check if a mode has document context (i.e., documentId and pageNumber)
 export function hasDocumentContext(ux: UXState): ux is ViewingDocumentModeState |
   ViewingCitationModeState |
   EditingCitationModeState |
   SelectingNewCitationModeState |
+  PendingCitationModeState |
   ResizingCitationModeState |
+  ResizePendingModeState |
   AnswerModeState {
   return ux.mode !== ApplicationMode.Idle;
 }
@@ -54,10 +72,10 @@ export function hasDocumentContext(ux: UXState): ux is ViewingDocumentModeState 
 // Helper to check if a mode has citation context
 export function hasCitationContext(ux: UXState): ux is ViewingCitationModeState |
   EditingCitationModeState |
-  ResizingCitationModeState {
+  ResizingCitationModeState | ResizePendingModeState {
   return ux.mode === ApplicationMode.ViewingCitation ||
     ux.mode === ApplicationMode.EditingCitation ||
-    ux.mode === ApplicationMode.ResizingCitation;
+    isResizeMode(ux);
 }
 
 // Helper to safely get documentId, returning undefined if not available

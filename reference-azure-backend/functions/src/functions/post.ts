@@ -1,5 +1,5 @@
 import { app, HttpRequest, HttpResponseInit, InvocationContext } from "@azure/functions";
-import { Bounds, Review, Event as EventType, Answer as AnswerType } from '../types'
+import { Bounds, Review, Event as EventType, Answer as AnswerType, validateBoundsUpdate } from '../types'
 import { DataSource } from 'typeorm';
 import { Citation } from "../entity/Citation";
 import { Event } from "../entity/Event";
@@ -32,13 +32,20 @@ async function insertCitation(db: DataSource, formId: number, questionId: number
 }
 
 // Updates db citation table
-async function updateCitationBounds(db: DataSource, citationId: string, bounds: Bounds[]) {
+async function updateCitationBounds(db: DataSource, event: Extract<EventType, { type: "updateBounds" }>) {
+  validateBoundsUpdate(event);
+  const { citationId, bounds } = event;
   const citationRepository = db.getRepository(Citation);
   const citationToUpdate = await citationRepository.findOne({
     where: { citationId: citationId },
-    select: ['citationId', 'excerpt', 'bounds']
+    select: ['citationId', 'excerpt', 'bounds', 'review']
   });
+  if (!citationToUpdate) throw new Error(`Citation ${citationId} not found`);
   citationToUpdate.bounds = JSON.parse(JSON.stringify(bounds));
+  if (event.excerpt !== undefined) {
+    citationToUpdate.excerpt = event.excerpt;
+    citationToUpdate.review = event.review;
+  }
   return await citationRepository.save(citationToUpdate);
 }
 
@@ -105,6 +112,14 @@ async function addReview(db: DataSource, context: InvocationContext, event: Even
   }
 }
 
+async function deleteCitation(db: DataSource, context: InvocationContext, event: Extract<EventType, { type: "deleteCitation" }>) {
+  const result = await db.getRepository(Citation).delete({ citationId: event.citationId });
+  if (!result.affected) throw new Error(`Citation ${event.citationId} not found`);
+  context.log("Deleted citation:", event.citationId);
+  const deleteEvent = await insertAddEvent(db, event);
+  context.log("Created event:", deleteEvent);
+}
+
 async function updateAnswer(db: DataSource, answer: AnswerType) {
     const answerRepository = db.getRepository(Answer);
     answerRepository.save(answer);
@@ -125,7 +140,7 @@ async function createAnswer(db: DataSource, formId: number, questionId: number, 
 //  - creating a new event
 async function updateBounds(db: DataSource, context: InvocationContext, event: EventType) {
   if (event.type === "updateBounds") {
-    let citation = await updateCitationBounds(db, event.citationId, event.bounds);
+    let citation = await updateCitationBounds(db, event);
     context.log("Updated citation:", citation);
     let updateEvent = await insertUpdateBoundsEvent(db, event);
     context.log("Created event:", updateEvent);
@@ -161,6 +176,9 @@ export async function post(request: HttpRequest, context: InvocationContext): Pr
         break;
       case 'updateReview':
         await addReview(dataSource, context, event);
+        break;
+      case 'deleteCitation':
+        await deleteCitation(dataSource, context, event);
         break;
       case 'updateBounds':
         await updateBounds(dataSource, context, event);

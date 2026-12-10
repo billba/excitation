@@ -7,7 +7,7 @@ import {
   CheckmarkRegular,
   CheckmarkFilled,
 } from "@fluentui/react-icons";
-import { LoadedState, Review } from "./Types.ts";
+import { ApplicationMode, LoadedState, Review } from "./Types.ts";
 import { ReviewPanel } from "./ReviewCitations.tsx";
 import { ApprovedCitations } from "./ApprovedCitations.tsx";
 import { Breadcrumbs } from "./Breadcrumbs.tsx";
@@ -15,7 +15,7 @@ import { Breadcrumbs } from "./Breadcrumbs.tsx";
 export const AnswerPanel = () => {
   const [state, dispatch] = useAppState();
   const {
-    ux: { questionIndex, largeAnswerPanel },
+    ux: { questionIndex, largeAnswerPanel, mode },
     questions,
     metadata: { formId },
   } = state as LoadedState;
@@ -23,6 +23,7 @@ export const AnswerPanel = () => {
   const { answer, citations, prefix, text } = question;
 
   const unreviewedCitations =
+    mode === ApplicationMode.PendingCitation ||
     citations.filter(({ review }) => review === Review.Unreviewed).length > 0;
 
   const answerRef = useRef<HTMLTextAreaElement>(null);

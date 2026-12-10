@@ -3,7 +3,7 @@ import {
   ReactNode,
   useMemo,
 } from "react";
-import { LoadedState, Citation } from "./Types";
+import { ApplicationMode, LoadedState, Citation } from "./Types";
 import { CitationUX } from "./Citation";
 import { getDocumentId, hasCitationContext } from "./StateUtils";
 import {
@@ -29,7 +29,7 @@ const sortIndex = sortBy(
 
 export function Sidebar() {
   const [state] = useAppState();
-  const { questions, ux, docs } = state as LoadedState;
+  const { questions, ux, docs, asyncState } = state as LoadedState;
   const { questionIndex } = ux;
   const question = questions[questionIndex];
 
@@ -37,7 +37,7 @@ export function Sidebar() {
   const selectedCitationId = hasCitationContext(ux) ? ux.citationId : undefined;
   const { citations } = question;
 
-  const { isAsyncing, isError } = useAsyncHelper();
+  const { isError } = useAsyncHelper();
 
   const groupedCitations = useMemo(
     () =>
@@ -128,6 +128,22 @@ export function Sidebar() {
                     documentId={documentId}
                     name={name ?? pdfUrl}
                   />
+                  {ux.mode === ApplicationMode.PendingCitation && ux.documentId === documentId && (
+                    <button
+                      type="button"
+                      className="pending-citation"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        document.getElementById("pending-citation-highlight")?.scrollIntoView({
+                          block: "center",
+                          inline: "nearest",
+                        });
+                      }}
+                    >
+                      <strong>Pending citation</strong>
+                      <span>Page {ux.pageNumber}: {ux.excerpt}</span>
+                    </button>
+                  )}
                   {pageGroups.map(
                     (
                       {
@@ -189,6 +205,19 @@ export function Sidebar() {
         <div className="answer-epilogue" key="answer-epilogue">
           {isError && (
             <div>
+              {asyncState.status === "error" && asyncState.event.type === "addCitation" && (
+                <p role="alert">
+                  Citation save failed: {asyncState.error}. The server may have saved it
+                  despite the error. Check the backend before retrying to avoid duplicates.
+                </p>
+              )}
+              {asyncState.status === "error" && asyncState.event.type === "updateBounds" &&
+                asyncState.event.excerpt !== undefined && (
+                  <p role="alert">Citation resize save failed: {asyncState.error}. Retry or revert to the editable resize.</p>
+                )}
+              {asyncState.status === "error" && asyncState.event.type === "deleteCitation" && (
+                <p role="alert">Citation delete failed: {asyncState.error}. Retry or revert to keep it.</p>
+              )}
               &nbsp;
               <button onClick={dispatchHandler({ type: "asyncRetry" })}>
                 Retry

@@ -174,7 +174,7 @@ export type Action =
   }
   | {
     type: "enterResizingCitationMode";
-    // No parameters needed - resizing can only happen when a citation is already selected
+    handle?: ResizeHandle;
   }
   | {
     type: "selectResizeHandle";
@@ -197,7 +197,14 @@ export type Action =
     type: "confirmSelection";
   }
   | {
+    type: "discardPendingCitation";
+  }
+  | {
     type: "deleteCitation";
+  }
+  | {
+    type: "errorDeleteCitation";
+    citationId: string;
   }
   | {
     type: "cancelSelection";
@@ -262,8 +269,10 @@ export enum ApplicationMode {
   ViewingDocument,
   ViewingCitation,
   EditingCitation,
-  SelectingNewCitation,
-  ResizingCitation
+  SelectingNewCitation,  // User is actively dragging to create a new citation
+  PendingCitation,       // User has completed drag, shown pending citation with accept/delete buttons
+  ResizingCitation,
+  ResizePending
 }
 
 // Enum for citation resize handles
@@ -323,13 +332,29 @@ export interface SelectingNewCitationModeState extends BaseDocumentModeState {
   bounds?: Bounds[];
 }
 
+export interface PendingCitationModeState extends BaseDocumentModeState {
+  mode: ApplicationMode.PendingCitation;
+  excerpt: string;
+  bounds: Bounds[];
+}
+
 // Resizing an existing citation
-export interface ResizingCitationModeState extends BaseCitationModeState {
+export interface ResizeDraftState extends BaseCitationModeState {
+  originalBounds: Bounds[];
+  originalExcerpt: string;
+  originalCanonicalBounds: Bounds[];
+  currentBounds: Bounds[];
+  selectedExcerpt: string;
+}
+
+export interface ResizingCitationModeState extends ResizeDraftState {
   mode: ApplicationMode.ResizingCitation;
-  activeHandle?: ResizeHandle;     // Currently selected handle (optional - none selected initially)
-  currentBounds: Bounds[];         // Current bounds as user is dragging
-  currentPointerPosition?: { x: number, y: number }; // Current pointer position during drag
-  selectedExcerpt: string;         // The currently selected excerpt text
+  activeHandle: ResizeHandle;
+  anchor: Point;
+}
+
+export interface ResizePendingModeState extends ResizeDraftState {
+  mode: ApplicationMode.ResizePending;
 }
 
 // Union type of all possible mode states
@@ -340,7 +365,9 @@ export type UXState =
   | ViewingCitationModeState 
   | EditingCitationModeState
   | SelectingNewCitationModeState
-  | ResizingCitationModeState;
+  | PendingCitationModeState
+  | ResizingCitationModeState
+  | ResizePendingModeState;
 
 export enum Review {
   Unreviewed,
@@ -447,8 +474,13 @@ export type Event =
     creator: string;
   }
   | {
+    type: "deleteCitation";
+    citationId: string;
+    creator: string;
+  }
+  | {
     type: "updateBounds";
     citationId: string;
     bounds: Bounds[];
     creator: string;
-  };
+  } & ({ excerpt?: never; review?: never } | { excerpt: string; review: Review });

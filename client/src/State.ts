@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { atom, useAtom, useAtomValue, useSetAtom } from "jotai";
 import { create } from "mutative";
 import { getCitation } from "./StateUtils";
@@ -9,7 +9,6 @@ import {
   Review,
   Event,
   State,
-  AsyncSuccessState,
   AsyncErrorState,
   FormDocument,
   LoadForm,
@@ -28,9 +27,11 @@ import {
   getDocumentId,
   getPageNumber,
   hasCitationContext,
+  canResizeCitation,
+  isResizeMode,
 } from "./StateUtils";
 import { createCitationId, returnTextPolygonsFromDI } from "./Utility";
-import { createPerPageRegions, summaryToBounds, rangeToSummary, Bounds } from "./di";
+import { createPerPageRegions, summaryToBounds, rangeToSummary, findClosestWordIndex, comparePointToPolygon, toPolygon4, Bounds, Point, DocIntResponse } from "./di";
 import { BlobClient } from "@azure/storage-blob";
 
 export function togglePseudoBoolean(pb: PseudoBoolean): PseudoBoolean {
@@ -68,7 +69,53 @@ function arraysAreEqual(arr1: number[], arr2: number[]) {
 function boundsAreEqual(bounds1?: Bounds[], bounds2?: Bounds[]) {
   if (bounds1 === undefined || bounds2 === undefined) return false;
   if (bounds1.length !== bounds2.length) return false;
-  return bounds1.every((b1, index) => arraysAreEqual(b1.polygon, bounds2[index].polygon));
+  return bounds1.every((b1, index) => b1.pageNumber === bounds2[index].pageNumber &&
+    arraysAreEqual(b1.polygon, bounds2[index].polygon));
+}
+
+function resizeEndpoints(di: DocIntResponse, pageNumber: number, bounds: Bounds[]) {
+  const page = di.analyzeResult.pages[pageNumber - 1];
+  const polygons = bounds.map(bound => toPolygon4(bound.polygon));
+  const points = page?.words?.map(({ polygon }) => ({
+    x: (polygon[0] + polygon[2] + polygon[4] + polygon[6]) / 4,
+    y: (polygon[1] + polygon[3] + polygon[5] + polygon[7]) / 4,
+  })).filter(point => polygons.some(polygon => comparePointToPolygon(point, polygon) === 0));
+  if (!points?.length) {
+    console.warn("Cannot resize: citation bounds contain no text");
+    return;
+  }
+  return {
+    start: points[0],
+    end: points[points.length - 1],
+  };
+}
+
+function resizeSummary(di: DocIntResponse, pageNumber: number, start: Point, end: Point) {
+  const page = di.analyzeResult.pages[pageNumber - 1];
+  if (!page || ![start.x, start.y, end.x, end.y].every(Number.isFinite)) {
+    console.warn("Cannot resize: unresolved selection endpoint");
+    return;
+  }
+  const endpoints = [findClosestWordIndex(page, start), findClosestWordIndex(page, end)];
+  if (endpoints.some(index => index === null ||
+    !page.regions?.some(region => index >= region.wordIndices[0] && index <= region.wordIndices[1]))) {
+    console.warn("Cannot resize: selection endpoint has no text region");
+    return;
+  }
+  const summary = rangeToSummary({
+    start: { page: pageNumber, point: start }, end: { page: pageNumber, point: end },
+  }, di);
+  if (!summary.excerpt?.trim() || !summary.polygons?.length) {
+    console.warn("Cannot resize: no valid text selection");
+    return;
+  }
+  const bounds = summaryToBounds(summary, true);
+  if (!canResizeCitation({ citationId: "", documentId: 0, review: Review.Unreviewed, excerpt: summary.excerpt, bounds }) ||
+    bounds.some(bound => bound.pageNumber !== pageNumber)) {
+    console.warn("Cannot resize: invalid or cross-page selection");
+    return;
+  }
+  return { bounds, excerpt: summary.excerpt };
 }
 
 export function useLoadForm(formId: number, questionIndex = 0) {
@@ -228,8 +275,7 @@ function findNextUnreviewedCitation(
 ): Citation | undefined {
   return citations
     .filter(citation => citation.review === Review.Unreviewed)
-    .sort(sortUnreviewedCitations(documentId, pageNumber))
-  [0];
+    .sort(sortUnreviewedCitations(documentId, pageNumber))[0];
 }
 
 function initialUXState(
@@ -273,12 +319,22 @@ export const asyncHelpers = (asyncState: AsyncState) => {
   return { isAsyncing, isError };
 };
 
-const stateAtom = atom<State, [Action], void>(
+export const stateAtom = atom<State, [Action], void>(
   (get) => get(_stateAtom),
 
   (get, set, action: Action) => {
     const prevState = get(_stateAtom);
     const docFromId = get(docFromIdAtom);
+
+    if (prevState.formStatus === FormStatus.Loaded &&
+      prevState.asyncState.status !== "idle" &&
+      (prevState.asyncState.event.type === "addCitation" ||
+        prevState.asyncState.event.type === "deleteCitation" ||
+        (prevState.asyncState.event.type === "updateBounds" && prevState.asyncState.event.excerpt !== undefined)) &&
+      !["asyncLoading", "asyncSuccess", "asyncError", "asyncRetry", "asyncRevert", "errorAddSelection", "errorDeleteCitation", "errorUpdateBounds", "setViewerSize"].includes(action.type)) {
+      console.warn("Cannot change the citation while it is being saved");
+      return;
+    }
 
     // let's get some special cases out of the way
 
@@ -476,6 +532,29 @@ const stateAtom = atom<State, [Action], void>(
                 };
               }
 
+              function removeCitation(citationId: string) {
+                const { documentId, pageNumber } = state.ux as BaseDocumentModeState;
+                const citations = questions[state.ux.questionIndex].citations;
+                const citationIndex = citations.findIndex(citation => citation.citationId === citationId);
+                if (citationIndex === -1) {
+                  console.error(`Cannot delete citation: citation with ID ${citationId} not found`);
+                  return;
+                }
+                citations.splice(citationIndex, 1);
+                const nextCitation = findNextUnreviewedCitation(citations, documentId, pageNumber);
+                if (nextCitation) {
+                  selectCitation(nextCitation.citationId);
+                } else {
+                  state.ux = {
+                    mode: ApplicationMode.ViewingDocument,
+                    questionIndex: state.ux.questionIndex,
+                    documentId,
+                    pageNumber,
+                    largeAnswerPanel: state.ux.largeAnswerPanel,
+                  };
+                }
+              }
+
               function selectQuestion(questionIndex: number) {
                 // First save the answer panel state
                 const largeAnswerPanel = questions[questionIndex].answer === undefined ? undefined : true;
@@ -513,8 +592,17 @@ const stateAtom = atom<State, [Action], void>(
               }
 
 
+              if (isResizeMode(state.ux) &&
+                ["startEditExcerpt", "enterEditingCitationMode", "reviewCitation", "updateAnswer", "enterSelectingNewCitationMode"].includes(action.type)) {
+                selectCitation(state.ux.citationId);
+              }
+
               switch (action.type) {
                 case "selectCitation": {
+                  if (state.ux.mode === ApplicationMode.PendingCitation &&
+                    action.citationId === undefined) {
+                    break;
+                  }
                   selectCitation(action.citationId, action.reviewCitation);
                   break;
                 }
@@ -616,100 +704,57 @@ const stateAtom = atom<State, [Action], void>(
                   break;
 
                 case "enterResizingCitationMode":
-                  console.assert(!isAsyncing);
-
-                  if (state.ux.mode === ApplicationMode.ViewingCitation) {
-                    const citation = getCitation(state)!;
-                    const currentBounds = citation.bounds || [];
-
-                    state.ux = {
-                      ...state.ux,
-                      mode: ApplicationMode.ResizingCitation,
-                      currentBounds,
-                      selectedExcerpt: citation.excerpt,
-                    };
-                  }
-                  break;
-
                 case "selectResizeHandle": {
-                  // Can only select resize handle when in ResizingCitation mode
-                  if (state.ux.mode !== ApplicationMode.ResizingCitation) {
-                    console.warn("Can only select resize handle when in ResizingCitation mode");
+                  if (action.type === "selectResizeHandle" &&
+                    state.ux.mode === ApplicationMode.PendingCitation) {
+                    const ux = state.ux;
+                    const endpoints = resizeEndpoints(docFromId[ux.documentId].di, ux.pageNumber, ux.bounds);
+                    if (!endpoints) return;
+                    const handle = action.handle ?? ResizeHandle.End;
+                    state.ux = {
+                      ...ux,
+                      mode: ApplicationMode.SelectingNewCitation,
+                      start: handle === ResizeHandle.Start ? endpoints.end : endpoints.start,
+                    };
+                    break;
+                  }
+                  const citation = getCitation(state);
+                  if (isAsyncing || !canResizeCitation(citation) ||
+                    (state.ux.mode !== ApplicationMode.ViewingCitation && !isResizeMode(state.ux))) {
+                    console.warn("Cannot resize: select an unreviewed single-page citation");
                     return;
                   }
-
-                  // Update the state with the selected handle
-                  state.ux.activeHandle = action.handle;
+                  const ux = state.ux;
+                  const currentBounds = isResizeMode(ux) ? ux.currentBounds : citation!.bounds!;
+                  const endpoints = resizeEndpoints(docFromId[ux.documentId].di, ux.pageNumber, currentBounds);
+                  if (!endpoints) return;
+                  const original = resizeSummary(docFromId[ux.documentId].di, ux.pageNumber, endpoints.start, endpoints.end);
+                  if (!original) return;
+                  const handle = action.handle ?? ResizeHandle.End;
+                  state.ux = {
+                    ...ux,
+                    mode: ApplicationMode.ResizingCitation,
+                    originalBounds: isResizeMode(ux) ? ux.originalBounds : citation!.bounds!,
+                    originalExcerpt: isResizeMode(ux) ? ux.originalExcerpt : citation!.excerpt,
+                    originalCanonicalBounds: isResizeMode(ux) ? ux.originalCanonicalBounds : original.bounds,
+                    currentBounds,
+                    selectedExcerpt: isResizeMode(ux) ? ux.selectedExcerpt : citation!.excerpt,
+                    activeHandle: handle,
+                    anchor: handle === ResizeHandle.Start ? endpoints.end : endpoints.start,
+                  };
                   break;
                 }
 
                 case "updateResizeDrag": {
-                  // Can only update resize when in ResizingCitation mode
                   if (state.ux.mode !== ApplicationMode.ResizingCitation) {
-                    console.warn("Can only update resize when in ResizingCitation mode");
+                    console.warn("Cannot update resize without an active drag");
                     return;
                   }
-
-                  // Store the current pointer position
-                  state.ux.currentPointerPosition = action.currentPointerPosition;
-
-                  // Only calculate new bounds if we have an active handle
-                  const { activeHandle, currentBounds, documentId, pageNumber } = state.ux;
-
-                  if (activeHandle !== undefined && currentBounds.length > 0) {
-                    const currentPoint = action.currentPointerPosition;
-
-                    // Get the document intelligence data
-                    const docIntelligence = docFromId[documentId]?.di;
-                    if (!docIntelligence) return;
-
-                    // Get the anchor point (the opposite end of what we're dragging)
-                    let start, end;
-
-                    if (activeHandle === ResizeHandle.Start) {
-                      // We're dragging the start point, so the current position is the start
-                      // and we need to extract the end point from the current bounds
-                      start = { page: pageNumber, point: currentPoint };
-
-                      // Find the bound for the current page
-                      const pageBound = currentBounds.find(bound => bound.pageNumber === pageNumber);
-                      if (!pageBound) return;
-
-                      // Extract end point from the bottom-right corner (indices 2,3)
-                      end = {
-                        page: pageNumber,
-                        point: {
-                          x: pageBound.polygon[2],
-                          y: pageBound.polygon[3]
-                        }
-                      };
-                    } else {
-                      // We're dragging the end point, so the current position is the end
-                      end = { page: pageNumber, point: currentPoint };
-
-                      // Find the bound for the current page
-                      const pageBound = currentBounds.find(bound => bound.pageNumber === pageNumber);
-                      if (!pageBound) return;
-
-                      // Extract start point from the top-left corner (indices 0,1)
-                      start = {
-                        page: pageNumber,
-                        point: {
-                          x: pageBound.polygon[0],
-                          y: pageBound.polygon[1]
-                        }
-                      };
-                    }
-
-                    // Calculate new bounds using the same approach as for new citations
-                    const summary = rangeToSummary({ start, end }, docIntelligence);
-                    const newBounds = summaryToBounds(summary, true);
-
-                    // Update the bounds and excerpt in the state
-                    if (newBounds && newBounds.length > 0) {
-                      state.ux.currentBounds = newBounds;
-                      state.ux.selectedExcerpt = summary.excerpt;
-                    }
+                  const { documentId, pageNumber, anchor } = state.ux;
+                  const proposal = resizeSummary(docFromId[documentId].di, pageNumber, anchor, action.currentPointerPosition);
+                  if (proposal) {
+                    state.ux.currentBounds = proposal.bounds;
+                    state.ux.selectedExcerpt = proposal.excerpt;
                   }
                   break;
                 }
@@ -721,15 +766,31 @@ const stateAtom = atom<State, [Action], void>(
                     return;
                   }
 
-                  // Remove the selected handle but keep the current bounds
-                  state.ux.activeHandle = undefined;
+                  if (boundsAreEqual(state.ux.currentBounds, state.ux.originalBounds) ||
+                    boundsAreEqual(state.ux.currentBounds, state.ux.originalCanonicalBounds)) {
+                    selectCitation(state.ux.citationId);
+                  } else {
+                    state.ux = {
+                      mode: ApplicationMode.ResizePending,
+                      questionIndex: state.ux.questionIndex,
+                      largeAnswerPanel: state.ux.largeAnswerPanel,
+                      documentId: state.ux.documentId,
+                      pageNumber: state.ux.pageNumber,
+                      citationId: state.ux.citationId,
+                      citationHighlights: state.ux.citationHighlights,
+                      originalBounds: state.ux.originalBounds,
+                      originalExcerpt: state.ux.originalExcerpt,
+                      originalCanonicalBounds: state.ux.originalCanonicalBounds,
+                      currentBounds: state.ux.currentBounds,
+                      selectedExcerpt: state.ux.selectedExcerpt,
+                    };
+                  }
                   break;
                 }
 
                 case "completeResize": {
-                  // Can only complete resize when in ResizingCitation mode
-                  if (state.ux.mode !== ApplicationMode.ResizingCitation) {
-                    console.warn("Can only complete resize when in ResizingCitation mode");
+                  if (state.ux.mode !== ApplicationMode.ResizePending || isAsyncing) {
+                    console.warn("Cannot approve resize without an idle pending draft");
                     return;
                   }
 
@@ -738,30 +799,22 @@ const stateAtom = atom<State, [Action], void>(
 
                   const citation = getCitation(state as LoadedState)!;
 
-                  // Update both the bounds and excerpt from the resize state
-                  citation.bounds = currentBounds;
-                  citation.excerpt = selectedExcerpt;
-
-                  // Get updated citation highlights
-                  const citationHighlights = citationHighlightsFor(citation);
-
-                  // Return to ViewingCitation mode
-                  state.ux = {
-                    mode: ApplicationMode.ViewingCitation,
-                    questionIndex: state.ux.questionIndex,
-                    largeAnswerPanel: state.ux.largeAnswerPanel,
-                    documentId: state.ux.documentId,
-                    pageNumber: state.ux.pageNumber,
-                    citationId: citation.citationId,
-                    citationHighlights
-                  };
+                  if (!canResizeCitation(citation) || !selectedExcerpt.trim() ||
+                    !canResizeCitation({ ...citation, bounds: currentBounds }) ||
+                    currentBounds[0].pageNumber !== state.ux.originalBounds[0].pageNumber ||
+                    boundsAreEqual(currentBounds, state.ux.originalCanonicalBounds)) {
+                    console.warn("Cannot approve an invalid or unchanged resize");
+                    return;
+                  }
 
                   // Send async event to update citation bounds and excerpt remotely
                   setAsync({
                     event: {
                       type: "updateBounds",
                       citationId: citation.citationId,
-                      bounds: citation.bounds,
+                      bounds: currentBounds,
+                      excerpt: selectedExcerpt,
+                      review: Review.Approved,
                       creator: "client",
                     },
                     onError: {
@@ -775,7 +828,7 @@ const stateAtom = atom<State, [Action], void>(
 
                 case "cancelResize": {
                   // Can only cancel resize when in ResizingCitation mode
-                  if (state.ux.mode !== ApplicationMode.ResizingCitation) {
+                  if (!isResizeMode(state.ux)) {
                     console.warn("Can only cancel resize when in ResizingCitation mode");
                     return;
                   }
@@ -802,6 +855,7 @@ const stateAtom = atom<State, [Action], void>(
                 }
 
                 case "errorUpdateBounds": {
+                  if (isResizeMode(state.ux)) break;
                   state.ux.questionIndex = action.questionIndex;
                   selectCitation(action.citationId);
                   break;
@@ -845,10 +899,50 @@ const stateAtom = atom<State, [Action], void>(
 
                 case "asyncSuccess": {
                   console.assert(asyncState.status === "loading");
-                  const { uxAtError } =
-                    asyncState as unknown as AsyncSuccessState;
+                  if (asyncState.status !== "loading") {
+                    console.error("Cannot complete an operation that is not loading");
+                    return;
+                  }
+                  const isAddingCitation = asyncState.event.type === "addCitation";
+                  const isSavingResize = asyncState.event.type === "updateBounds" && asyncState.event.excerpt !== undefined;
+                  if (asyncState.event.type === "updateBounds" && asyncState.event.excerpt !== undefined) {
+                    const event = asyncState.event;
+                    const citation = getCitation(state, event.citationId);
+                    if (!citation) {
+                      console.error("Cannot finish resize: citation not found", event.citationId);
+                      return;
+                    }
+                    citation.bounds = event.bounds;
+                    citation.excerpt = event.excerpt!;
+                    citation.review = event.review!;
+                    selectCitation(event.citationId);
+                  }
+                  if (asyncState.event.type === "addCitation") {
+                    const event = asyncState.event;
+                    const question = questions.find(question => question.questionId === event.questionId);
+                    if (!question) {
+                      console.error("Cannot finish adding citation: question not found", event.questionId);
+                      return;
+                    }
+                    const citation: Citation = {
+                      citationId: event.citationId,
+                      documentId: event.documentId,
+                      excerpt: event.excerpt,
+                      bounds: event.bounds,
+                      review: event.review,
+                      userAdded: true,
+                    };
+                    question.citations.push(citation);
+                    if (state.ux.mode === ApplicationMode.PendingCitation) {
+                      selectCitation(citation.citationId);
+                    }
+                  }
+                  if (asyncState.event.type === "deleteCitation") {
+                    removeCitation(asyncState.event.citationId);
+                  }
+                  const { uxAtError } = asyncState;
                   console.log("async success", uxAtError);
-                  if (uxAtError) {
+                  if (uxAtError && !isAddingCitation && !isSavingResize && asyncState.event.type !== "deleteCitation") {
                     state.ux = uxAtError;
                   }
 
@@ -937,109 +1031,105 @@ const stateAtom = atom<State, [Action], void>(
 
                   const { bounds, excerpt } = state.ux;
 
-                  if (!excerpt || !bounds) {
+                  if (!excerpt || !bounds?.length) {
                     console.warn("No valid excerpt found from user selection");
+                    state.ux = {
+                      mode: ApplicationMode.ViewingDocument,
+                      questionIndex: state.ux.questionIndex,
+                      largeAnswerPanel: state.ux.largeAnswerPanel,
+                      documentId: state.ux.documentId,
+                      pageNumber: state.ux.pageNumber,
+                    };
                     return;
                   }
 
+                  state.ux = {
+                    mode: ApplicationMode.PendingCitation,
+                    questionIndex: state.ux.questionIndex,
+                    largeAnswerPanel: state.ux.largeAnswerPanel,
+                    documentId: state.ux.documentId,
+                    pageNumber: state.ux.pageNumber,
+                    excerpt,
+                    bounds,
+                  };
+                  break;
+                }
+
+                case "confirmSelection": {
+                  if (state.ux.mode !== ApplicationMode.PendingCitation || isAsyncing) {
+                    console.warn("Cannot accept a citation without an idle draft");
+                    return;
+                  }
+
+                  const { excerpt, bounds, documentId, questionIndex } = state.ux;
                   const citationId = createCitationId(
                     metadata.formId,
                     "client"
                   );
 
-                  const newCitation: Citation = {
-                    documentId: state.ux.documentId,
-                    citationId,
-                    bounds,
-                    excerpt,
-                    review: Review.Unreviewed,
-                    userAdded: true,
-                  };
-
-                  questions[state.ux.questionIndex].citations.push(newCitation);
-
-                  const citationHighlights = citationHighlightsFor(newCitation);
-
-                  state.ux = {
-                    mode: ApplicationMode.ViewingCitation,
-                    questionIndex: state.ux.questionIndex,
-                    largeAnswerPanel: state.ux.largeAnswerPanel,
-                    documentId: state.ux.documentId,
-                    pageNumber: state.ux.pageNumber,
-                    citationId: newCitation.citationId,
-                    citationHighlights
-                  };
-
-                  // Send async event to store the citation remotely
                   setAsync({
                     event: {
                       type: "addCitation",
                       formId: metadata.formId,
-                      questionId: questions[state.ux.questionIndex].questionId,
-                      documentId: state.ux.documentId,
+                      questionId: questions[questionIndex].questionId,
+                      documentId,
                       citationId,
                       excerpt,
                       bounds,
-                      review: Review.Unreviewed,
+                      review: Review.Approved,
                       creator: "client",
                     },
                     onError: {
                       type: "errorAddSelection",
-                      questionIndex: state.ux.questionIndex,
+                      questionIndex,
                     },
                   });
                   break;
                 }
 
+                case "discardPendingCitation":
                 case "deleteCitation": {
-                  // Can only delete citation when in ViewingCitation mode
+                  if (action.type === "discardPendingCitation" && isResizeMode(state.ux)) {
+                    selectCitation(state.ux.citationId);
+                    break;
+                  }
+                  if (state.ux.mode === ApplicationMode.PendingCitation) {
+                    state.ux = {
+                      mode: ApplicationMode.ViewingDocument,
+                      questionIndex: state.ux.questionIndex,
+                      largeAnswerPanel: state.ux.largeAnswerPanel,
+                      documentId: state.ux.documentId,
+                      pageNumber: state.ux.pageNumber,
+                    };
+                    break;
+                  }
+                  if (action.type === "discardPendingCitation") break;
                   if (state.ux.mode !== ApplicationMode.ViewingCitation) {
                     console.warn("Can only delete citation when in ViewingCitation mode");
                     return;
                   }
-
-                  const { documentId, pageNumber } = state.ux;
-
-                  // Get the citation from the current context
                   const citation = getCitation(state as LoadedState)!;
-
-                  // Find the citation's index in the array
-                  const citations = questions[state.ux.questionIndex].citations;
-                  const citationIndex = citations.findIndex(c => c.citationId === citation.citationId);
-
-                  if (citationIndex === -1) {
-                    console.warn(`Cannot delete citation: citation with ID ${citation.citationId} not found`);
+                  if (!citation.userAdded) {
+                    console.warn("Can only delete user-added citations");
                     return;
                   }
-
-                  // Remove the citation from the array
-                  citations.splice(citationIndex, 1);
-
-                  // If there are still citations, try to select another one
-                  if (citations.length > 0) {
-                    // Find the next citation on the same document page if possible
-                    const nextCitation = findNextUnreviewedCitation(citations, documentId, pageNumber);
-                    if (nextCitation) {
-                      // Select the next unreviewed citation
-                      selectCitation(nextCitation.citationId);
-                      return;
-                    }
-                  }
-
-                  // If no citation to select, go back to document viewing mode
-                  state.ux = {
-                    mode: ApplicationMode.ViewingDocument,
-                    questionIndex: state.ux.questionIndex,
-                    documentId,
-                    pageNumber,
-                    largeAnswerPanel: state.ux.largeAnswerPanel
-                  };
-
-                  // TODO: Implement server-side deletion when API supports it
-                  // Currently there's no event type for deleting citations
-
-                  return;
+                  setAsync({
+                    event: {
+                      type: "deleteCitation",
+                      citationId: citation.citationId,
+                      creator: "client",
+                    },
+                    onError: {
+                      type: "errorDeleteCitation",
+                      citationId: citation.citationId,
+                    },
+                  });
+                  break;
                 }
+
+                case "errorDeleteCitation":
+                  selectCitation(action.citationId);
+                  break;
 
                 case "cancelSelection": {
                   // Can only cancel selection when in SelectingNewCitation mode
@@ -1059,6 +1149,9 @@ const stateAtom = atom<State, [Action], void>(
 
                   break;
                 }
+
+                case "errorAddSelection":
+                  break;
 
                 // Mode-related actions
                 case "enterIdleMode": {
@@ -1197,11 +1290,13 @@ export function useAppStateValue() {
 export const useAsyncStateMachine = () => {
   const [state, dispatch] = useAtom(stateAtom);
   const { asyncState } = state as LoadedState;
+  const sending = useRef(false);
 
   useEffect(() => {
     // useEffect can't take an async function directly, so they suggest the following
     (async () => {
-      if (asyncState.status == "pending") {
+      if (asyncState.status == "pending" && !sending.current) {
+        sending.current = true;
         console.log("async pending", asyncState);
         const { event, onError } = asyncState;
         dispatch({
@@ -1214,9 +1309,11 @@ export const useAsyncStateMachine = () => {
           });
         } catch (error) {
           console.log("caught me an error", error);
-          dispatch({ type: "asyncError", error: error as string });
+          dispatch({ type: "asyncError", error: error instanceof Error ? error.message : String(error) });
           document.getSelection()?.empty();
           dispatch(onError);
+        } finally {
+          sending.current = false;
         }
       }
     })();
@@ -1233,8 +1330,9 @@ async function dispatchEvents(events: Event[]): Promise<string | void> {
     },
     body: JSON.stringify(events),
   });
-  console.log("events response", response.status, await response.text());
+  const body = await response.text();
+  console.log("events response", response.status, body);
   if (!response.ok) {
-    throw new Error(await response.text());
+    throw new Error(body || `Request failed with status ${response.status}`);
   }
 }

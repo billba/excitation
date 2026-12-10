@@ -7,6 +7,7 @@
 *.njsproj
 *.sln
 *.sw?
+.copilot-tracking
 
 # Mac OS
 .DS_Store

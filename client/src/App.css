@@ -277,6 +277,23 @@ h1 {
   }
 }
 
+.pending-citation {
+  grid-column: 2 / 6;
+  min-width: 0;
+  text-align: left;
+  padding: 6px;
+  border: 1px dashed var(--color-highlight);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+
+  span {
+    display: block;
+    white-space: nowrap;
+    overflow: clip;
+  }
+}
+
 .page-header {
   padding: 3px 0 5px 0;
   grid-column-start: 1;
@@ -339,7 +356,7 @@ h1 {
   }
 
   &.off {
-    color: var(--color-highlight);
+    color: var(--color-approve);
 
     :hover {
       color: var(--color-approve);
@@ -357,7 +374,7 @@ h1 {
   }
 
   &.off {
-    color: var(--color-highlight);
+    color: var(--color-reject);
 
     :hover {
       color: var(--color-reject);
@@ -464,48 +481,18 @@ h1 {
   position: absolute;
   background-color: transparent;
   pointer-events: none;
-  
-  /* Connect the highlight-svg hover state to the floater */
-  .highlight-svg:hover + #floater {
-    opacity: 0.4;
-    
-    .background {
-      color: transparent;
-    }
-    
-    /* Keep the controls visible when directly hovered */
-    .icon-container:hover {
-      opacity: 1;
-    }
-  }
 }
 
 .highlight-svg {
   position: absolute;
-  top: 0;
-  left: 0;
   pointer-events: none;
-  z-index: 999;
-  
-  /* Group containing all paths for a single citation */
-  .citation-group {
-    /* When any area in the group is hovered, affect all paths and the floater */
-    &:hover {
-      .citation-path-highlight {
-        opacity: 0.7;
-        stroke-opacity: 0.7;
-      }
-      
-      /* This plus the + selector in .viewer-citations makes the floater dim */
-      opacity: 0.4;
-    }
-  }
-  
+  z-index: 900;
+
   /* Path that covers the entire citation area to capture hover events */
   .citation-area-highlight {
     pointer-events: auto;
   }
-  
+
   /* The visible outline stroke */
   .citation-path-highlight {
     pointer-events: none;
@@ -517,39 +504,16 @@ h1 {
   top: 0;
   left: 0;
   pointer-events: none;
-  z-index: 999;
-  
+  z-index: 900;
+
   /* Path that covers the entire citation area to capture hover events */
   .citation-area-highlight {
     pointer-events: auto;
   }
-  
+
   /* The visible outline stroke */
   .citation-path-highlight {
     pointer-events: none;
-  }
-}
-
-
-#viewer-citation-highlight {
-  position: absolute;
-  display: grid;
-  grid-template-columns: var(--icon-size);
-  border-radius: var(--rounding-height);
-  border-width: 2px;
-  border-style: solid;
-  pointer-events: auto;
-
-  &:hover {
-    opacity: 0.4;
-
-    ~#floater {
-      opacity: 0.4;
-
-      .background {
-        color: transparent;
-      }
-    }
   }
 }
 
@@ -715,4 +679,102 @@ h1 {
 
 #breadcrumbs {
   background-color: var(--color-base);
+}
+
+.resize-handle {
+  position: absolute;
+  background-color: white;
+  border: var(--color-highlight) 2px solid;
+  border-radius: 50%;
+  z-index: 950;
+  pointer-events: auto;
+  width: 6px;
+  height: 6px;
+  cursor: nwse-resize;
+}
+
+body:has(.resize-dragging),
+body:has(.resize-dragging) * {
+  cursor: nwse-resize !important;
+}
+
+#start-resize {
+  transform: translate(-100%, -3px);
+}
+
+#end-resize {
+  transform: translate(0%, 3px);
+}
+
+.resize-original-svg {
+  visibility: hidden;
+  pointer-events: none;
+
+  .citation-area-highlight {
+    pointer-events: none;
+  }
+}
+
+.resize-draft {
+  &:has(.revert-resize:hover:not(:disabled)) {
+    .resize-original-svg {
+      visibility: visible;
+    }
+
+    .resize-proposed-svg {
+      visibility: hidden;
+    }
+
+    .resize-handle {
+      visibility: hidden;
+    }
+  }
+
+  .resize-handle {
+    visibility: visible;
+  }
+
+  #floater {
+    visibility: visible;
+    z-index: 901;
+  }
+}
+
+.resize-control {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+
+  .icon-container {
+    width: 100%;
+    height: 100%;
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: wait;
+  }
+}
+
+.viewer-citations:has(.accept-citation:hover, .delete-citation:hover, .reject-citation:hover) .resize-handle {
+  visibility: hidden;
+}
+
+.viewer-citations:has(.accept-citation:hover:not(:disabled)) .citation-path-highlight {
+  stroke: var(--color-approve);
+}
+
+.viewer-citations:has(.reject-citation:hover) .citation-path-highlight {
+  stroke: var(--color-reject);
+}
+
+.viewer-citations:has(.unreview-citation:hover) .citation-path-highlight {
+  stroke: var(--color-highlight);
+}
+
+.viewer-citations:has(.delete-citation:hover) .citation-path-highlight {
+  visibility: hidden;
 }
