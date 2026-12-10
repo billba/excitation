@@ -76,7 +76,7 @@ function boundsAreEqual(bounds1?: Bounds[], bounds2?: Bounds[]) {
 function resizeEndpoints(di: DocIntResponse, pageNumber: number, bounds: Bounds[]) {
   const page = di.analyzeResult.pages[pageNumber - 1];
   const polygons = bounds.map(bound => toPolygon4(bound.polygon));
-  const points = page?.words.map(({ polygon }) => ({
+  const points = page?.words?.map(({ polygon }) => ({
     x: (polygon[0] + polygon[2] + polygon[4] + polygon[6]) / 4,
     y: (polygon[1] + polygon[3] + polygon[5] + polygon[7]) / 4,
   })).filter(point => polygons.some(polygon => comparePointToPolygon(point, polygon) === 0));
