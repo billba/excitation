@@ -356,7 +356,7 @@ h1 {
   }
 
   &.off {
-    color: var(--color-highlight);
+    color: var(--color-approve);
 
     :hover {
       color: var(--color-approve);
@@ -374,7 +374,7 @@ h1 {
   }
 
   &.off {
-    color: var(--color-highlight);
+    color: var(--color-reject);
 
     :hover {
       color: var(--color-reject);
