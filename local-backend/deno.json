@@ -4,6 +4,9 @@
     "run": "deno run --allow-net --allow-read server.ts"
   },
   "imports": {
-    "@std/assert": "jsr:@std/assert@1"
-  }
+    "@std/assert": "jsr:@std/assert@1",
+    "oak": "https://deno.land/x/oak/mod.ts",
+    "cors": "https://deno.land/x/cors/mod.ts"
+  },
+  "lock": false
 }
