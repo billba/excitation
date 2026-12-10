@@ -275,8 +275,7 @@ function findNextUnreviewedCitation(
 ): Citation | undefined {
   return citations
     .filter(citation => citation.review === Review.Unreviewed)
-    .sort(sortUnreviewedCitations(documentId, pageNumber))
-  [0];
+    .sort(sortUnreviewedCitations(documentId, pageNumber))[0];
 }
 
 function initialUXState(
