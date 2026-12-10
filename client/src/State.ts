@@ -942,7 +942,7 @@ export const stateAtom = atom<State, [Action], void>(
                   }
                   const { uxAtError } = asyncState;
                   console.log("async success", uxAtError);
-                  if (uxAtError && !isAddingCitation && !isSavingResize) {
+                  if (uxAtError && !isAddingCitation && !isSavingResize && asyncState.event.type !== "deleteCitation") {
                     state.ux = uxAtError;
                   }
 
