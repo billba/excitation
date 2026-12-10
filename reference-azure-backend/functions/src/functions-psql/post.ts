@@ -59,10 +59,13 @@ async function updateCitationReview(db: PostgresJsDatabase, citationId: string, 
 }
 
 async function deleteCitation(db: PostgresJsDatabase, event: Extract<Event, { type: "deleteCitation" }>) {
-  const deleted = await db.delete(citationSchema)
-    .where(eq(citationSchema.citationId, event.citationId))
-    .returning({ citationId: citationSchema.citationId });
-  if (!deleted.length) throw new Error(`Citation ${event.citationId} not found`);
+  await db.transaction(async tx => {
+    const deleted = await tx.delete(citationSchema)
+      .where(eq(citationSchema.citationId, event.citationId))
+      .returning({ citationId: citationSchema.citationId });
+    if (!deleted.length) throw new Error(`Citation ${event.citationId} not found`);
+    await tx.insert(eventSchema).values({ body: event });
+  });
 }
 
 // Inserts into db event table
