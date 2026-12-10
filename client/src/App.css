@@ -43,6 +43,19 @@ body {
   margin: 0;
 }
 
+#review-container,
+#answer-container,
+#approved-citations,
+#form {
+  padding-left: 10%;
+  padding-right: 10%;
+}
+
+#app,
+#form {
+  height: 100vh;
+}
+
 h1 {
   font-size: 3.2em;
   line-height: 1.1;
@@ -60,11 +73,11 @@ h1 {
 }
 
 #review-container {
-  padding: 10px 10% 0 10%;
+  padding-top: 10px;
 }
 
 #navbar {
-  padding: 5px 0 5px 0;
+  padding: 5px 0;
   width: 100%;
   background-color: var(--color-doc-active);
 }
@@ -90,19 +103,19 @@ h1 {
   }
 }
 
-.navbar-icon {
-  &.enabled {
-    color: var(--color-button-enabled);
+.navbar-icon.enabled,
+.question-nav.enabled {
+  color: var(--color-button-enabled);
 
-    :hover {
-      color: var(--color-button-hover);
-      cursor: pointer;
-    }
+  :hover {
+    color: var(--color-button-hover);
+    cursor: pointer;
   }
+}
 
-  &.disabled {
-    color: var(--color-button-disabled);
-  }
+.navbar-icon.disabled,
+.question-nav.disabled {
+  color: var(--color-button-disabled);
 }
 
 .navbar-change-page {
@@ -126,7 +139,7 @@ h1 {
 
 #sidebar-header {
   grid-column: 2/ 6;
-  margin: 0 10px 0 10px;
+  margin: 0 10px;
 }
 
 #disclaimer-section {
@@ -156,19 +169,6 @@ h1 {
 .question-nav {
   height: 100%;
   width: 100%;
-
-  &.enabled {
-    color: var(--color-button-enabled);
-
-    :hover {
-      color: var(--color-button-hover);
-      cursor: pointer;
-    }
-  }
-
-  &.disabled {
-    color: var(--color-button-disabled);
-  }
 }
 
 #docs {
@@ -347,63 +347,23 @@ h1 {
 }
 
 .approved {
-  &.on {
-    color: var(--color-approve);
-
-    :hover {
-      color: var(--color-approve);
-    }
-  }
-
-  &.off {
-    color: var(--color-approve);
-
-    :hover {
-      color: var(--color-approve);
-    }
-  }
+  --review-color: var(--color-approve);
 }
 
 .rejected {
-  &.on {
-    color: var(--color-reject);
-
-    :hover {
-      color: var(--color-reject);
-    }
-  }
-
-  &.off {
-    color: var(--color-reject);
-
-    :hover {
-      color: var(--color-reject);
-    }
-  }
+  --review-color: var(--color-reject);
 }
 
-/*
-.edit-start {
-  color: var(--color-icon);
+.approved.on,
+.approved.off,
+.rejected.on,
+.rejected.off {
+  color: var(--review-color);
+
   :hover {
-    color: var(--color-edit);
+    color: var(--review-color);
   }
 }
-
-
-.edit-cancel {
-  color: var(--color-icon);
-  :hover {
-    color: var(--color-edit-hover);
-  }
-}
-
-.edit-save {
-  color: var(--color-icon);
-  :hover {
-    color: var(--color-edit-hover);
-  }
-} */
 
 .hoverable {
   .hover {
@@ -483,7 +443,8 @@ h1 {
   pointer-events: none;
 }
 
-.highlight-svg {
+.highlight-svg,
+.select-highlight-svg {
   position: absolute;
   pointer-events: none;
   z-index: 900;
@@ -500,21 +461,8 @@ h1 {
 }
 
 .select-highlight-svg {
-  position: absolute;
   top: 0;
   left: 0;
-  pointer-events: none;
-  z-index: 900;
-
-  /* Path that covers the entire citation area to capture hover events */
-  .citation-area-highlight {
-    pointer-events: auto;
-  }
-
-  /* The visible outline stroke */
-  .citation-path-highlight {
-    pointer-events: none;
-  }
 }
 
 #floater {
@@ -545,7 +493,8 @@ h1 {
 }
 
 #answer-container {
-  padding: 10px 10% 10px 10%;
+  padding-top: 10px;
+  padding-bottom: 10px;
 }
 
 #answer-and-buttons {
@@ -582,7 +531,6 @@ h1 {
 }
 
 #app {
-  height: 100vh;
   background-color: var(--color-base);
   display: flex;
   flex-direction: column;
@@ -598,7 +546,7 @@ h1 {
 }
 
 #approved-citations {
-  padding: 0px 10% 10px 10%;
+  padding-bottom: 10px;
 }
 
 .approved-citation-container {
@@ -646,8 +594,7 @@ h1 {
 }
 
 #form {
-  height: 100vh;
-  padding: 10px 10% 0px 10%;
+  padding-top: 10px;
   background-color: var(--color-base);
 
   a {
@@ -670,11 +617,15 @@ h1 {
 
 .form-answer {
   width: 100%;
+  border: 1px solid black;
+  background-color: var(--color-page-active);
+}
+
+#edit-answer,
+.form-answer {
   line-height: inherit;
   font-family: inherit;
   font-size: large;
-  border: 1px solid black;
-  background-color: var(--color-page-active);
 }
 
 #breadcrumbs {
