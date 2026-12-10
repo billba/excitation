@@ -73,14 +73,22 @@ export function Viewer() {
   }, [isReady, viewerElem, mode, ux, isPendingCitation, isAsyncing, dispatch]);
 
   useEffect(() => {
-    if (mode !== ApplicationMode.ResizingCitation || isAsyncing || typeof window === "undefined") return;
+    if ((mode !== ApplicationMode.ResizingCitation && mode !== ApplicationMode.SelectingNewCitation) || isAsyncing || typeof window === "undefined") return;
     const move = (event: globalThis.MouseEvent) => {
-      if (viewerRef.current) dispatch({
+      if (mode === ApplicationMode.ResizingCitation && viewerRef.current) dispatch({
         type: "updateResizeDrag",
         currentPointerPosition: currentPoint(event, viewerRef.current),
       });
     };
-    const stop = () => dispatch({ type: "stopResizeDrag" });
+    const stop = (event: globalThis.Event) => {
+      // Selection releases inside the viewer are handled by handleMouseUp.
+      if (mode === ApplicationMode.SelectingNewCitation && event.type === "mouseup" &&
+        event.target instanceof Node && viewerRef.current?.contains(event.target)) return;
+      setMouseDown(undefined);
+      dispatch(mode === ApplicationMode.ResizingCitation
+        ? { type: "stopResizeDrag" }
+        : { type: "endSelection" });
+    };
     window.addEventListener("mousemove", move);
     window.addEventListener("mouseup", stop, { once: true });
     window.addEventListener("blur", stop, { once: true });
