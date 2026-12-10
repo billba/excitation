@@ -204,7 +204,7 @@ describe("pending citations", () => {
       }
       function overlay() {
         const element = findElement(viewer(), element =>
-          typeof element.type === "function" && ["ViewerCitations", "ResizeCitation"].includes(element.type.name));
+          typeof element.type === "function" && element.type.name === "CitationOverlay");
         if (!element) throw new Error("Missing citation overlay");
         return (element.type as () => ReactElement)();
       }
@@ -521,6 +521,38 @@ describe("pending citations", () => {
     });
   });
 
+  it("shows only the selection highlight while dragging", () => {
+    store.set(stateAtom, { type: "selectCitation" });
+    store.set(stateAtom, { type: "setSelectionStart", start: { x: 1, y: 1 }, end: { x: 2, y: 2 } });
+    const viewer = renderViewer();
+    const element = findElement(viewer, element =>
+      typeof element.type === "function" && element.type.name === "CitationOverlay");
+    if (!element) throw new Error("Missing citation overlay");
+    const overlay = (element.type as () => ReactElement)();
+    const highlight = findElement(overlay, element => element.props.className === "select-highlight-svg");
+    expect(highlight?.props.polygons).toEqual([[1, 1, 2, 1, 2, 2, 1, 2]]);
+    expect(findElement(overlay, element => element.props.id === "floater")).toBeUndefined();
+    expect(findElement(overlay, element => element.props.id === "start-resize")).toBeUndefined();
+    expect(findElement(overlay, element => element.props.id === "pending-citation-highlight")).toBeUndefined();
+  });
+
+  it("deletes a pending citation without deleting a saved citation", () => {
+    draft();
+    const viewer = renderViewer();
+    const element = findElement(viewer, element =>
+      typeof element.type === "function" && element.type.name === "CitationOverlay");
+    if (!element) throw new Error("Missing citation overlay");
+    const overlay = (element.type as () => ReactElement)();
+    const remove = findElement(overlay, element =>
+      typeof element.type === "function" && element.type.name === "Delete");
+    if (!remove) throw new Error("Missing delete control");
+    const icon = (remove.type as () => ReactElement)();
+    icon.props.onClick({ stopPropagation: vi.fn() });
+    expect(loadedState().ux.mode).toBe(ApplicationMode.ViewingDocument);
+    expect(loadedState().questions[0].citations.map(citation => citation.citationId)).toEqual(["other"]);
+    expect(loadedState().asyncState.status).toBe("idle");
+  });
+
   it.each([
     { handle: ResizeHandle.Start, handleId: "start-resize", anchor: { x: 1.8, y: 1.8 } },
     { handle: ResizeHandle.End, handleId: "end-resize", anchor: { x: 1.2, y: 1.2 } },
@@ -528,7 +560,7 @@ describe("pending citations", () => {
     draft();
     const viewer = renderViewer();
     const draftElement = findElement(viewer, element =>
-      typeof element.type === "function" && element.type.name === "PendingCitation");
+      typeof element.type === "function" && element.type.name === "CitationOverlay");
     if (!draftElement) throw new Error("Missing pending citation");
     const controls = (draftElement.type as () => ReactElement)();
     const resizeHandle = findElement(controls, element => element.props.id === handleId);
@@ -547,13 +579,14 @@ describe("pending citations", () => {
     draft();
     const viewer = renderViewer();
     const draftElement = findElement(viewer, element =>
-      typeof element.type === "function" && element.type.name === "PendingCitation");
+      typeof element.type === "function" && element.type.name === "CitationOverlay");
     expect(draftElement).toBeDefined();
     const controls = (draftElement!.type as () => ReactElement)();
-    const accept = findElement(controls, element =>
-      element.props.classes === "approved off citation-control accept-citation");
-    expect(accept).toBeDefined();
-    accept!.props.onClick({ stopPropagation: vi.fn() });
+    const approve = findElement(controls, element =>
+      typeof element.type === "function" && element.type.name === "Approve");
+    expect(approve).toBeDefined();
+    const accept = (approve!.type as () => ReactElement)();
+    accept.props.onClick({ stopPropagation: vi.fn() });
     const pending = loadedState().asyncState;
     expect(pending.status).toBe("pending");
     if (pending.status !== "pending") throw new Error("No add event");
@@ -679,14 +712,23 @@ describe("pending citations", () => {
   it("renders a separate sidebar control that scrolls to the draft without changing state", () => {
     draft();
     const scrollIntoView = vi.fn();
-    vi.stubGlobal("document", { getElementById: vi.fn(() => ({ scrollIntoView })) });
-    updateHooks();
+    const viewer = renderViewer();
+    const element = findElement(viewer, element =>
+      typeof element.type === "function" && element.type.name === "CitationOverlay");
+    if (!element) throw new Error("Missing citation overlay");
+    const overlay = (element.type as () => ReactElement)();
+    const anchor = findElement(overlay, element => element.props.id === "pending-citation-highlight");
+    expect(anchor?.props.style).toMatchObject({ left: 72, top: 72 });
+    const getElementById = vi.fn((id: string) =>
+      id === anchor?.props.id ? { scrollIntoView } : null);
+    vi.stubGlobal("document", { getElementById });
     const button = findElement(Sidebar(), element =>
       element.type === "button" && element.props.className === "pending-citation");
     expect(button).toBeDefined();
     const event = { stopPropagation: vi.fn() };
     button!.props.onClick(event);
     expect(event.stopPropagation).toHaveBeenCalledOnce();
+    expect(getElementById).toHaveBeenCalledWith("pending-citation-highlight");
     expect(scrollIntoView).toHaveBeenCalledOnce();
     expect(loadedState().ux.mode).toBe(ApplicationMode.PendingCitation);
     expect(loadedState().asyncState.status).toBe("idle");

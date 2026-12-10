@@ -161,11 +161,8 @@ export function Viewer() {
               renderTextLayer={false}
             />
           </Document>
-          {mode === ApplicationMode.ViewingCitation && <ViewerCitations />}
-          {mode === ApplicationMode.SelectingNewCitation && <AddSelection />}
-          {mode === ApplicationMode.PendingCitation && <PendingCitation />}
-          {isResizeMode(ux) && <ResizeCitation />}
-                  </>
+          <CitationOverlay />
+        </>
       )}
     </div>
   );
@@ -255,38 +252,6 @@ const HighlightSvg = ({ polygons, width, height, color, className }: HighlightSv
 
 }
 
-const AddSelection = () => {
-  const { ux, viewer } = useAppStateValue() as LoadedState;
-
-  if (ux.mode !== ApplicationMode.SelectingNewCitation) return null;
-
-  const { pageNumber, bounds } = ux;
-
-  let highlightSvg: JSX.Element;
-
-  if (bounds === undefined || bounds.length === 0) {
-    highlightSvg = (<></>);
-  } else {
-    const polygons = bounds
-      .filter((bounds) => bounds.pageNumber === pageNumber)
-      .map(({ polygon }) => polygon);
-
-    highlightSvg = <HighlightSvg polygons={polygons} width={viewer.width} height={viewer.height} color={colors[Review.Unreviewed]} className={"select-highlight-svg"} />;
-  }
-
-  return (
-    <div
-      className="viewer-citations"
-      style={{
-        ...viewer,
-        zIndex: 1000,
-      }}
-    >
-      {highlightSvg}
-    </div>
-  )
-}
-
 const floaterHeight = 32;
 const handleWidth = 6;
 const strokeWidth = 2;
@@ -309,73 +274,37 @@ const citationResizeHandles = ({ polygons, onSelectHandle }: CitationResizeHandl
   </>;
 };
 
-const PendingCitation = () => {
-  const { ux, viewer } = useAppStateValue() as LoadedState;
+const CitationOverlay = () => {
   const { dispatchUnlessAsyncing } = useDispatchHandler();
-  if (ux.mode !== ApplicationMode.PendingCitation) return null;
-
-  const polygons = ux.bounds
-    .filter(bound => bound.pageNumber === ux.pageNumber)
-    .map(bound => bound.polygon);
-  if (!polygons.length) return null;
-
-  const start = polygons[0];
-  const highlightWidth = (start[4] - start[0]) * multiple;
-  const floaterWidth = Math.max(160, highlightWidth);
-  return (
-    <div className="viewer-citations" style={{ ...viewer, zIndex: 1000 }}>
-      <HighlightSvg polygons={polygons} width={viewer.width} height={viewer.height}
-        color={colors[Review.Unreviewed]} className="highlight-svg select-highlight-svg" />
-      <span id="pending-citation-highlight" aria-hidden="true" style={{
-        position: "absolute", left: start[0] * multiple, top: start[1] * multiple,
-      }} />
-      <div id="floater" className="review" style={{
-        left: start[0] * multiple + highlightWidth / 2 - floaterWidth / 2,
-        top: start[1] * multiple - floaterHeight,
-        width: floaterWidth, height: floaterHeight, color: colors[Review.Unreviewed],
-      }}>
-        <div /><div />
-        <HoverableIcon DefaultIcon={CheckmarkCircleRegular} HoverIcon={CheckmarkCircleFilled}
-          MaskIcon={CircleFilled} classes="approved off citation-control accept-citation"
-          onClick={dispatchUnlessAsyncing({ type: "confirmSelection" })} />
-        <HoverableIcon DefaultIcon={SubtractCircleRegular} HoverIcon={SubtractCircleFilled}
-          MaskIcon={CircleFilled} classes="rejected off citation-control delete-citation"
-          onClick={dispatchUnlessAsyncing({ type: "deleteCitation" })} />
-        <div /><div />
-      </div>
-      {citationResizeHandles({
-        polygons,
-        onSelectHandle: handle => dispatchUnlessAsyncing({ type: "selectResizeHandle", handle }),
-      })}
-    </div>
-  );
-};
-
-const ViewerCitations = () => {
-  const { dispatchUnlessAsyncing } = useDispatchHandler();
+  const { isAsyncing } = useAsyncHelper();
   const state = useAppStateValue() as LoadedState;
   const { ux, viewer } = state;
 
-  // In ViewingCitation mode, these properties are directly on the ux object
-  if (ux.mode !== ApplicationMode.ViewingCitation) return null;
+  if (ux.mode !== ApplicationMode.ViewingCitation &&
+    ux.mode !== ApplicationMode.PendingCitation &&
+    ux.mode !== ApplicationMode.SelectingNewCitation && !isResizeMode(ux)) return null;
 
-  // We only access these properties after confirming we're in ViewingCitation mode
-  const { citationHighlights, pageNumber } = ux;
+  const { pageNumber } = ux;
+  const isSelecting = ux.mode === ApplicationMode.SelectingNewCitation;
+  const isPending = ux.mode === ApplicationMode.PendingCitation;
+  const isResizing = isResizeMode(ux);
+  const citation = ux.mode === ApplicationMode.ViewingCitation ? getCitation(state) : undefined;
+  if (ux.mode === ApplicationMode.ViewingCitation && !citation) {
+    throw new Error(`Selected citation ${ux.citationId} not found`);
+  }
+  const review = citation?.review ?? Review.Unreviewed;
+  const color = colors[review];
+  const citationHighlights = ux.mode === ApplicationMode.ViewingCitation ? ux.citationHighlights : [];
+  const bounds = isResizing ? ux.currentBounds : isPending || isSelecting ? ux.bounds : undefined;
+  const polygons = bounds
+    ? bounds.filter(bound => bound.pageNumber === pageNumber).map(bound => bound.polygon)
+    : citationHighlights.find(highlight => highlight.pageNumber === pageNumber)?.polygons ?? [];
+  const originals = isResizing
+    ? ux.originalBounds.filter(bound => bound.pageNumber === pageNumber).map(bound => bound.polygon)
+    : [];
 
-  const citation = getCitation(state)!;
-  const { review, citationId } = citation;
-  const color = colors[review || 0];
+  if (polygons.length === 0) return null;
 
-  // Get the highlight for current page - use strict equality for comparing page numbers
-  const highlightForCurrentPage = citationHighlights.find(
-    (citationHighlight) => citationHighlight.pageNumber === pageNumber
-  );
-
-  // Get the polygons for highlighting
-  const polygons = highlightForCurrentPage?.polygons;
-
-  if (!polygons || polygons.length === 0) return;
-  
   // Prepare SVG highlighting and floater positioning
   
   const startPolygon = polygons[0];
@@ -392,11 +321,11 @@ const ViewerCitations = () => {
     color
   }
 
-  const reviewCitation = (review: Review) =>
+  const reviewCitation = (review: Review) => citation &&
     dispatchUnlessAsyncing({
       type: "reviewCitation",
       review,
-      citationId,
+      citationId: citation.citationId,
     });
 
   const Approved = () => (
@@ -428,7 +357,7 @@ const ViewerCitations = () => {
       MaskIcon={CircleFilled}
       key="approve"
       classes="approved off citation-control accept-citation"
-      onClick={reviewCitation(Review.Approved)}
+      onClick={isPending ? dispatchUnlessAsyncing({ type: "confirmSelection" }) : reviewCitation(Review.Approved)}
     />
   );
 
@@ -483,65 +412,58 @@ const ViewerCitations = () => {
 
   return (
     <div
-      className="viewer-citations saved-citation"
+      className={`viewer-citations${isResizing ? ` resize-draft${ux.mode === ApplicationMode.ResizingCitation ? " resize-dragging" : ""}` : citation ? " saved-citation" : ""}`}
       style={{
         ...viewer,
         zIndex: 1000,
       }}
     >
+      {isResizing && (
+        <HighlightSvg
+          polygons={originals}
+          width={viewer.width}
+          height={viewer.height}
+          color={color}
+          className="highlight-svg resize-original-svg"
+        />
+      )}
       <HighlightSvg
         polygons={polygons}
         width={viewer.width}
         height={viewer.height}
         color={color}
-        className="highlight-svg"
+        className={isResizing ? "highlight-svg resize-proposed-svg" :
+          isSelecting ? "select-highlight-svg" : isPending ? "highlight-svg select-highlight-svg" : "highlight-svg"}
       />
-      <div
-        id="floater"
-        className={review === Review.Unreviewed ? "review" : "reviewed"}
-        style={floaterStyle}
-      >
-        <div />
-        {citationPrev ? <Prev /> : <div />}
-        {review === Review.Unreviewed ? (
-          <>
-            <Approve /> {citation.userAdded ? <Delete /> : <Reject />}
-          </>
-        ) : review === Review.Approved ? (
-          <Approved />
-        ) : (
-          <Rejected />
-        )}
-        {citationNext ? <Next /> : <div />}
-        <div />
-      </div>
-      {canResizeCitation(citation) && citationResizeHandles({
-        polygons,
-        onSelectHandle: handle => dispatchUnlessAsyncing({ type: "selectResizeHandle", handle }),
-      })}
-    </div>
-  );
-};
-
-const ResizeCitation = () => {
-  const { ux, viewer } = useAppStateValue() as LoadedState;
-  const { dispatchUnlessAsyncing } = useDispatchHandler();
-  const { isAsyncing } = useAsyncHelper();
-  if (!isResizeMode(ux)) return null;
-  const polygons = ux.currentBounds.filter(bound => bound.pageNumber === ux.pageNumber).map(bound => bound.polygon);
-  const originals = ux.originalBounds.filter(bound => bound.pageNumber === ux.pageNumber).map(bound => bound.polygon);
-  const start = polygons[0];
-  const color = colors[Review.Unreviewed];
-  return (
-    <div className={`viewer-citations resize-draft${ux.mode === ApplicationMode.ResizingCitation ? " resize-dragging" : ""}`}
-      style={{ ...viewer, zIndex: 1000 }}>
-      <HighlightSvg polygons={originals} width={viewer.width} height={viewer.height}
-        color={color} className="highlight-svg resize-original-svg" />
-      <HighlightSvg polygons={polygons} width={viewer.width} height={viewer.height}
-        color={color} className="highlight-svg resize-proposed-svg" />
+      {isPending && (
+        <span id="pending-citation-highlight" aria-hidden="true" style={{
+          position: "absolute", left: startPolygon[0] * multiple, top: startPolygon[1] * multiple,
+        }} />
+      )}
+      {!isSelecting && !isResizing && (
+        <div
+          id="floater"
+          className={review === Review.Unreviewed ? "review" : "reviewed"}
+          style={floaterStyle}
+        >
+          <div />
+          {citationPrev ? <Prev /> : <div />}
+          {review === Review.Unreviewed ? (
+            <>
+              <Approve /> {isPending || citation?.userAdded ? <Delete /> : <Reject />}
+            </>
+          ) : review === Review.Approved ? (
+            <Approved />
+          ) : (
+            <Rejected />
+          )}
+          {citationNext ? <Next /> : <div />}
+          <div />
+        </div>
+      )}
       {ux.mode === ApplicationMode.ResizePending && (
         <div id="floater" className="review" onMouseDown={event => event.stopPropagation()} style={{
-          left: start[0] * multiple, top: start[1] * multiple - floaterHeight,
+          left: startPolygon[0] * multiple, top: startPolygon[1] * multiple - floaterHeight,
           width: 160, height: floaterHeight, color,
         }}>
           <div /><div />
@@ -558,7 +480,7 @@ const ResizeCitation = () => {
           <div /><div />
         </div>
       )}
-      {citationResizeHandles({
+      {(isPending || isResizing || canResizeCitation(citation)) && citationResizeHandles({
         polygons,
         onSelectHandle: handle => dispatchUnlessAsyncing({ type: "selectResizeHandle", handle }),
       })}
