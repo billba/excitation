@@ -1089,6 +1089,10 @@ export const stateAtom = atom<State, [Action], void>(
 
                 case "discardPendingCitation":
                 case "deleteCitation": {
+                  if (action.type === "discardPendingCitation" && isResizeMode(state.ux)) {
+                    selectCitation(state.ux.citationId);
+                    break;
+                  }
                   if (state.ux.mode === ApplicationMode.PendingCitation) {
                     state.ux = {
                       mode: ApplicationMode.ViewingDocument,
