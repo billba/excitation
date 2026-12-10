@@ -76,6 +76,8 @@ In this mode, the pending citation is highlighted on the document but is not yet
 
 The sidebar shows a separate, clearly labeled pending citation entry for navigation. Clicking it scrolls the viewer back to the draft highlight without accepting or changing the draft. The entry is distinct from the citation list and disappears when the draft is accepted or canceled.
 
+Hovering over Accept previews the approved green outline and hides the resize handles. Hovering over Delete hides the outline and resize handles. Moving away restores the draft appearance without changing or saving it.
+
 If the user starts dragging the mouse anywhere in the docuement other than the resize handles, we cancel the pending citation and return to [Add Citation mode](#add-citation-mode).
 
 Similarly, if the user selects a different citation the pending citation is canceled.
@@ -92,9 +94,11 @@ From here a user could choose to edit the text of the current citation, [resize 
 
 Selecting an unreviewed single-page citation shows resize handles at its start and end, without requiring the mouse to hover over it. Approved, rejected, and multi-page citations have no resize handles. A reviewed single-page citation must first be unreviewed before it can be resized.
 
-If the citation has already been accepted or rejected, the current review status is shown. The user can "unreview" the citation.
+If the citation has already been accepted or rejected, the current review status is shown. The user can "unreview" the citation. Hovering over its Accept or Reject status button previews the unreviewed blue outline; moving away restores the current review color without changing review status.
 
-If the citation is unreviewed, the user can accept or reject the citation
+If the citation is unreviewed, the user can accept or reject the citation. Hovering over Accept previews the approved green outline; hovering over Reject previews the rejected red outline. Both hide any resize handles. Moving away restores the unreviewed appearance without changing review status.
+
+User-added citations show Delete instead of Reject when unreviewed, including after approval is undone. Hovering over Delete hides the outline and resize handles until the pointer moves away, just as for a pending citation.
 
 ###### Resize citation modes
 
@@ -103,6 +107,8 @@ These modes apply only to existing saved, unreviewed, single-page citations, not
 **Resizing Citation** is the active drag of either endpoint handle. Only the proposed bounds are outlined, and approve/revert controls are hidden during the drag. The opposite endpoint stays fixed for each drag, and selection snaps to words on the cited page. Anchors use the first and last covered words in reading order, not bounding-box corners, so multiline citations retain the opposite endpoint.
 
 **Resize Pending** is the separate mode entered when a changed drag is released. It shows the proposed outline, an accept (checkmark) button, and a revert button. Hovering over revert temporarily shows the original outline instead and hides the resize handles. Dragging either handle again returns to Resizing Citation while retaining the original snapshot. Releasing at the original word selection returns to [citation viewing mode](#a-citation-is-being-viewed), preserving the original excerpt even if it was manually edited.
+
+Hovering over the enabled Accept button previews the proposed outline in approved green and hides the resize handles. Moving away restores the unreviewed outline without saving the proposal.
 
 Only unreviewed citations can be resized, so starting or canceling a resize does not change review status. The citation remains unreviewed and its original bounds and excerpt remain unchanged until approval; no review-status snapshot or rollback is needed.
 

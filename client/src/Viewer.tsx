@@ -336,10 +336,10 @@ const PendingCitation = () => {
       }}>
         <div /><div />
         <HoverableIcon DefaultIcon={CheckmarkCircleRegular} HoverIcon={CheckmarkCircleFilled}
-          MaskIcon={CircleFilled} classes="approved off citation-control"
+          MaskIcon={CircleFilled} classes="approved off citation-control accept-citation"
           onClick={dispatchUnlessAsyncing({ type: "confirmSelection" })} />
         <HoverableIcon DefaultIcon={SubtractCircleRegular} HoverIcon={SubtractCircleFilled}
-          MaskIcon={CircleFilled} classes="rejected off citation-control"
+          MaskIcon={CircleFilled} classes="rejected off citation-control delete-citation"
           onClick={dispatchUnlessAsyncing({ type: "deleteCitation" })} />
         <div /><div />
       </div>
@@ -405,7 +405,7 @@ const ViewerCitations = () => {
       HoverIcon={CheckmarkCircleRegular}
       MaskIcon={CircleFilled}
       key="approved"
-      classes="approved on"
+      classes="approved on unreview-citation"
       onClick={reviewCitation(Review.Unreviewed)}
     />
   );
@@ -416,7 +416,7 @@ const ViewerCitations = () => {
       HoverIcon={DismissCircleRegular}
       MaskIcon={CircleFilled}
       key="rejected"
-      classes="rejected on"
+      classes="rejected on unreview-citation"
       onClick={reviewCitation(Review.Unreviewed)}
     />
   );
@@ -427,7 +427,7 @@ const ViewerCitations = () => {
       HoverIcon={CheckmarkCircleFilled}
       MaskIcon={CircleFilled}
       key="approve"
-      classes="approved off citation-control"
+      classes="approved off citation-control accept-citation"
       onClick={reviewCitation(Review.Approved)}
     />
   );
@@ -438,7 +438,7 @@ const ViewerCitations = () => {
       HoverIcon={DismissCircleFilled}
       MaskIcon={CircleFilled}
       key="reject"
-      classes="rejected off citation-control"
+      classes="rejected off citation-control reject-citation"
       onClick={reviewCitation(Review.Rejected)}
     />
   );
@@ -449,7 +449,7 @@ const ViewerCitations = () => {
       HoverIcon={SubtractCircleFilled}
       MaskIcon={CircleFilled}
       key="delete"
-      classes="rejected off citation-control"
+      classes="rejected off citation-control delete-citation"
       onClick={dispatchUnlessAsyncing({ type: "deleteCitation" })}
     />
   );
@@ -545,7 +545,7 @@ const ResizeCitation = () => {
           width: 160, height: floaterHeight, color,
         }}>
           <div /><div />
-          <button type="button" className="resize-control" aria-label="Approve resize" disabled={isAsyncing}
+          <button type="button" className="resize-control accept-citation" aria-label="Approve resize" disabled={isAsyncing}
             onClick={dispatchUnlessAsyncing({ type: "completeResize" })}>
             <HoverableIcon DefaultIcon={CheckmarkCircleRegular} HoverIcon={CheckmarkCircleFilled}
               MaskIcon={CircleFilled} classes="approved off citation-control" onClick={undefined} />

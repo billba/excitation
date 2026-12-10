@@ -758,3 +758,23 @@ body:has(.resize-dragging) * {
     cursor: wait;
   }
 }
+
+.viewer-citations:has(.accept-citation:hover, .delete-citation:hover, .reject-citation:hover) .resize-handle {
+  visibility: hidden;
+}
+
+.viewer-citations:has(.accept-citation:hover:not(:disabled)) .citation-path-highlight {
+  stroke: var(--color-approve);
+}
+
+.viewer-citations:has(.reject-citation:hover) .citation-path-highlight {
+  stroke: var(--color-reject);
+}
+
+.viewer-citations:has(.unreview-citation:hover) .citation-path-highlight {
+  stroke: var(--color-highlight);
+}
+
+.viewer-citations:has(.delete-citation:hover) .citation-path-highlight {
+  visibility: hidden;
+}

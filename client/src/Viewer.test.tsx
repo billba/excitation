@@ -362,6 +362,7 @@ describe("pending citations", () => {
           typeof element.type === "function" && element.type.name === "Delete");
         if (!remove) throw new Error("Missing delete control");
         const removeIcon = (remove.type as () => ReactElement)();
+        expect(removeIcon.props.classes.split(" ")).toContain("delete-citation");
         const event = { stopPropagation: vi.fn() };
         removeIcon.props.onClick(event);
         expect(event.stopPropagation).toHaveBeenCalledOnce();
@@ -550,7 +551,7 @@ describe("pending citations", () => {
     expect(draftElement).toBeDefined();
     const controls = (draftElement!.type as () => ReactElement)();
     const accept = findElement(controls, element =>
-      element.props.classes === "approved off citation-control");
+      element.props.classes === "approved off citation-control accept-citation");
     expect(accept).toBeDefined();
     accept!.props.onClick({ stopPropagation: vi.fn() });
     const pending = loadedState().asyncState;
