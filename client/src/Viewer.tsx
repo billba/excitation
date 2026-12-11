@@ -177,12 +177,10 @@ export function Viewer() {
 
 interface HighlightSvgProps {
   polygons: number[][];
-  width: number;
-  height: number;
   className?: string;
 }
 
-const HighlightSvg = ({ polygons, width, height, className }: HighlightSvgProps) => {
+const HighlightSvg = ({ polygons, className }: HighlightSvgProps) => {
 
   className = className || "highlight-svg";
 
@@ -220,14 +218,7 @@ const HighlightSvg = ({ polygons, width, height, className }: HighlightSvgProps)
   });
 
   return (
-    <svg
-      className={className}
-      style={{
-        width,
-        height,
-      }}
-    // data-citation-index={citationIndex}
-    >
+    <svg className={className}>
       <g className="citation-group">
         {/* First render all the fill areas that capture hover events */}
         {allPaths.map((d, i) => (
@@ -410,15 +401,11 @@ const CitationOverlay = () => {
       {isResizing && (
         <HighlightSvg
           polygons={originals}
-          width={viewer.width}
-          height={viewer.height}
           className="highlight-svg resize-original-svg"
         />
       )}
       <HighlightSvg
         polygons={polygons}
-        width={viewer.width}
-        height={viewer.height}
         className={isResizing ? "highlight-svg resize-proposed-svg" : "highlight-svg"}
       />
       {isPending && (
