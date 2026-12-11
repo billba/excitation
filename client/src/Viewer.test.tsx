@@ -77,6 +77,24 @@ function findElement(node: unknown, predicate: (element: ReactElement) => boolea
   }
 }
 
+function renderComponent(element: ReactElement): ReactElement {
+  let rendered = element;
+  while (typeof rendered.type === "function") {
+    rendered = (rendered.type as (props: typeof rendered.props) => ReactElement)(rendered.props);
+  }
+  return rendered;
+}
+
+function findElementInComponent(
+  node: unknown,
+  componentName: string,
+  predicate: (element: ReactElement) => boolean
+): ReactElement | undefined {
+  const component = findElement(node, element =>
+    typeof element.type === "function" && element.type.name === componentName);
+  return component ? findElement(renderComponent(component), predicate) : undefined;
+}
+
 describe("pending citations", () => {
   let store: ReturnType<typeof createStore>;
   const setMouseDown = vi.fn();
@@ -352,7 +370,10 @@ describe("pending citations", () => {
         const approved = findElement(overlay(), element =>
           typeof element.type === "function" && element.type.name === "Approved");
         if (!approved) throw new Error("Missing approved control");
-        const approvedIcon = (approved.type as () => ReactElement)();
+        const approvedElement = approved!;
+        const approvedIcon = renderComponent(approvedElement);
+        expect(approvedIcon.type).toBe("button");
+        expect(approvedIcon.props["aria-label"]).toBe("Mark citation unreviewed");
         approvedIcon.props.onClick({ stopPropagation: vi.fn() });
         expect(loaded().questions[0].citations[0].review).toBe(Review.Unreviewed);
         send({ type: "asyncLoading" });
@@ -361,8 +382,11 @@ describe("pending citations", () => {
         const remove = findElement(overlay(), element =>
           typeof element.type === "function" && element.type.name === "Delete");
         if (!remove) throw new Error("Missing delete control");
-        const removeIcon = (remove.type as () => ReactElement)();
-        expect(removeIcon.props.classes.split(" ")).toContain("delete-citation");
+        const removeElement = remove!;
+        const removeIcon = renderComponent(removeElement);
+        expect(removeIcon.type).toBe("button");
+        expect(removeIcon.props["aria-label"]).toBe("Delete citation");
+        expect(removeIcon.props.className.split(" ")).toContain("delete-citation");
         const event = { stopPropagation: vi.fn() };
         removeIcon.props.onClick(event);
         expect(event.stopPropagation).toHaveBeenCalledOnce();
@@ -403,11 +427,14 @@ describe("pending citations", () => {
         expect(loaded().ux.mode).toBe(ApplicationMode.ResizePending);
         expect(overlay().props.className).not.toContain("resize-dragging");
         const floater = findElement(overlay(), element => element.props.id === "floater")!;
-        const buttons = floater.props.children.filter((element: ReactElement) => element.type === "button");
+        const buttons = floater.props.children
+          .filter((element: ReactElement) => typeof element.type === "function")
+          .map(renderComponent)
+          .filter((element: ReactElement) => element.type === "button");
         expect(buttons.map((button: ReactElement) => button.props["aria-label"])).toEqual([
           "Approve resize", "Revert resize",
         ]);
-        const revert = findElement(overlay(), element => element.props["aria-label"] === "Revert resize")!;
+        const revert = buttons.find((button: ReactElement) => button.props["aria-label"] === "Revert resize")!;
         expect(revert.props.className).toContain("revert-resize");
         const preview = findElement(overlay(), element => element.props.className === "highlight-svg resize-original-svg")!;
         const proposed = findElement(overlay(), element => element.props.className === "highlight-svg resize-proposed-svg")!;
@@ -488,7 +515,11 @@ describe("pending citations", () => {
         send({ type: "errorUpdateBounds", citationId: "saved", questionIndex: 0 });
         expect(loaded().ux).toEqual(draft);
         viewer();
-        const alert = findElement(Sidebar(), element => element.props.role === "alert");
+        const alert = findElementInComponent(
+          Sidebar(),
+          "AsyncErrorActions",
+          element => element.props.role === "alert"
+        );
         expect(alert?.props.children.join("")).toContain("Citation resize save failed: Resize network failure");
         send({ type: "asyncRetry" });
         expect(loaded().asyncState).toMatchObject({ status: "pending", event: saving.event });
@@ -546,7 +577,10 @@ describe("pending citations", () => {
     const remove = findElement(overlay, element =>
       typeof element.type === "function" && element.type.name === "Delete");
     if (!remove) throw new Error("Missing delete control");
-    const icon = (remove.type as () => ReactElement)();
+    const removeElement = remove!;
+    const icon = renderComponent(removeElement);
+    expect(icon.type).toBe("button");
+    expect(icon.props["aria-label"]).toBe("Delete citation");
     icon.props.onClick({ stopPropagation: vi.fn() });
     expect(loadedState().ux.mode).toBe(ApplicationMode.ViewingDocument);
     expect(loadedState().questions[0].citations.map(citation => citation.citationId)).toEqual(["other"]);
@@ -585,10 +619,23 @@ describe("pending citations", () => {
     const approve = findElement(controls, element =>
       typeof element.type === "function" && element.type.name === "Approve");
     expect(approve).toBeDefined();
-    const accept = (approve!.type as () => ReactElement)();
+    const approveElement = approve!;
+    const accept = renderComponent(approveElement);
+    expect(accept.type).toBe("button");
+    expect(accept.props["aria-label"]).toBe("Confirm citation");
+    expect(accept.props.disabled).toBe(false);
     accept.props.onClick({ stopPropagation: vi.fn() });
     const pending = loadedState().asyncState;
     expect(pending.status).toBe("pending");
+    const pendingViewer = renderViewer();
+    const pendingOverlayElement = findElement(pendingViewer, element =>
+      typeof element.type === "function" && element.type.name === "CitationOverlay");
+    if (!pendingOverlayElement) throw new Error("Missing pending citation overlay");
+    const pendingOverlay = (pendingOverlayElement.type as () => ReactElement)();
+    const pendingApprove = findElement(pendingOverlay, element =>
+      typeof element.type === "function" && element.type.name === "Approve");
+    if (!pendingApprove) throw new Error("Missing pending approval control");
+    expect(renderComponent(pendingApprove).props.disabled).toBe(true);
     if (pending.status !== "pending") throw new Error("No add event");
     if (pending.event.type !== "addCitation") throw new Error("Unexpected event");
     expect(pending.event).toMatchObject({
@@ -722,8 +769,11 @@ describe("pending citations", () => {
     const getElementById = vi.fn((id: string) =>
       id === anchor?.props.id ? { scrollIntoView } : null);
     vi.stubGlobal("document", { getElementById });
-    const button = findElement(Sidebar(), element =>
-      element.type === "button" && element.props.className === "pending-citation");
+    const button = findElementInComponent(
+      Sidebar(),
+      "SidebarDocument",
+      element => element.type === "button" && element.props.className === "pending-citation"
+    );
     expect(button).toBeDefined();
     const event = { stopPropagation: vi.fn() };
     button!.props.onClick(event);

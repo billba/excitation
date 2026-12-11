@@ -1,21 +1,75 @@
 import { useDocFromId, useAppStateValue } from "./State.ts";
 import { useDispatchHandler } from "./Hooks.ts";
-import { HoverableIcon } from "./Hooks.tsx";
+import { IconButton } from "./IconButton";
 import { LoadedState, Review } from "./Types.ts";
 import {
-  // DismissCircleFilled,
-  // DismissCircleRegular,
   AddCircleRegular,
   AddCircleFilled,
   CircleFilled,
 } from "@fluentui/react-icons";
-import { useCallback } from "react";
+import { type MouseEvent, useRef } from "react";
 import { Link } from "react-router";
 
 interface Props {
   answer: string | undefined;
   addExcerptToAnswer: (excerpt: string) => void;
 }
+
+interface AddExcerptToAnswerProps {
+  parent: string;
+  excerpt: string;
+  addExcerptToAnswer: (excerpt: string) => void;
+}
+
+const AddExcerptToAnswer = ({
+  parent,
+  excerpt,
+  addExcerptToAnswer,
+}: AddExcerptToAnswerProps) => {
+  const selectedExcerpt = useRef<string>();
+
+  const captureSelection = () => {
+    selectedExcerpt.current = undefined;
+    const selection = document.getSelection();
+    if (!selection?.rangeCount) return;
+
+    const selectionRange = selection.getRangeAt(0);
+    const parentElement = document.getElementById(parent);
+    console.assert(parentElement != null);
+    if (
+      !selectionRange.collapsed &&
+      parentElement?.contains(selectionRange.commonAncestorContainer)
+    ) {
+      selectedExcerpt.current = selection.toString();
+    }
+  };
+
+  const addExcerpt = (event: MouseEvent<HTMLButtonElement>) => {
+    const selectedText =
+      event.detail === 0 ? undefined : selectedExcerpt.current;
+    selectedExcerpt.current = undefined;
+
+    if (selectedText !== undefined) {
+      document.getSelection()?.empty();
+      addExcerptToAnswer(selectedText);
+    } else {
+      addExcerptToAnswer(excerpt);
+    }
+  };
+
+  return (
+    <IconButton
+      ariaLabel="Add citation excerpt to answer"
+      className="large-icon add-excerpt-to-answer"
+      iconClassName="large-icon"
+      onMouseDown={captureSelection}
+      onClick={addExcerpt}
+      DefaultIcon={AddCircleRegular}
+      HoverIcon={AddCircleFilled}
+      MaskIcon={CircleFilled}
+    />
+  );
+};
 
 export const ApprovedCitations = ({ answer, addExcerptToAnswer }: Props) => {
   const { dispatchHandler } = useDispatchHandler();
@@ -30,64 +84,9 @@ export const ApprovedCitations = ({ answer, addExcerptToAnswer }: Props) => {
   const maxPageNumber = 1000;
   const unlocatedPage = maxPageNumber;
 
-  const _addExcerptToAnswer = useCallback(
-    (parent: string, excerpt: string) => () => {
-      const selection = document.getSelection();
-      if (selection?.rangeCount) {
-        const selectionRange = selection.getRangeAt(0);
-        const parentElement = document.getElementById(parent);
-        console.log("parent", parent, parentElement);
-        console.assert(parentElement != null);
-        if (
-          !selectionRange.collapsed &&
-          parentElement != null &&
-          parentElement.contains(selectionRange.commonAncestorContainer)
-        ) {
-          const selectedText = selection.toString();
-          selection.empty();
-          return addExcerptToAnswer(selectedText);
-        }
-      }
-
-      return addExcerptToAnswer(excerpt);
-    },
-    [addExcerptToAnswer]
-  );
-
-  const AddExcerptToAnswer = ({
-    parent,
-    excerpt,
-  }: {
-    parent: string;
-    excerpt: string;
-  }) => (
-    <HoverableIcon
-      DefaultIcon={AddCircleRegular}
-      HoverIcon={AddCircleFilled}
-      MaskIcon={CircleFilled}
-      classes="large-icon add-excerpt-to-answer"
-      onClick={_addExcerptToAnswer(parent, excerpt)}
-    />
-  );
-
   const nextUnansweredQuestion = questions.findIndex(
     ({ answer }) => answer === undefined
   );
-
-  // const Reject = ({ citationIndex }: { citationIndex: number }) => (
-  //   <HoverableIcon
-  //     DefaultIcon={DismissCircleRegular}
-  //     HoverIcon={DismissCircleFilled}
-  //     key="reject"
-  //     classes="rejected on large-icon"
-  //     onClick={dispatchHandler({
-  //       type: "reviewCitation",
-  //       citationIndex,
-  //       review: Review.Rejected,
-  //     })}
-  //     floating={true}
-  //   />
-  // );
 
   return (
     <div id="approved-citations" className="unselectable">
@@ -119,6 +118,7 @@ export const ApprovedCitations = ({ answer, addExcerptToAnswer }: Props) => {
               <AddExcerptToAnswer
                 parent={`citation-${citationId}`}
                 excerpt={excerpt}
+                addExcerptToAnswer={addExcerptToAnswer}
               />
               <div className="approved-citation selectable">
                 {excerpt}

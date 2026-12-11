@@ -23,6 +23,21 @@ interface PageGroup {
   citation: Citation;
 }
 
+interface SidebarPageGroup extends PageGroup {
+  pageGroupSelected: boolean;
+  prevPageGroupSelected: boolean;
+  nextPageGroupSelected: boolean;
+}
+
+interface DocumentGroup {
+  doc: LoadedState["docs"][number];
+  docSelected: boolean;
+  pageGroups: SidebarPageGroup[];
+  firstPageGroupSelected: boolean;
+  lastPageGroupSelected: boolean;
+  noCitations: boolean;
+}
+
 const sortIndex = sortBy(
   ({ firstPage, lastPage }: PageGroup) => firstPage * maxPageNumber + lastPage
 );
@@ -40,7 +55,7 @@ export function Sidebar() {
   const { isError } = useAsyncHelper();
 
   const groupedCitations = useMemo(
-    () =>
+    (): DocumentGroup[] =>
       docs.map((doc) => {
         const docSelected = doc.documentId == documentId;
 
@@ -78,22 +93,20 @@ export function Sidebar() {
           docSelected,
           pageGroups: pageGroups.map((pageGroup, pageGroupIndex) => ({
             ...pageGroup,
-            prevPageGroupSelected:
-              pageGroups[pageGroupIndex - 1]?.pageGroupSelected,
-            nextPageGroupSelected:
-              pageGroups[pageGroupIndex + 1]?.pageGroupSelected,
+            prevPageGroupSelected: !!pageGroups[pageGroupIndex - 1]?.pageGroupSelected,
+            nextPageGroupSelected: !!pageGroups[pageGroupIndex + 1]?.pageGroupSelected,
           })),
           firstPageGroupSelected:
-            docSelected && pageGroups[0]?.pageGroupSelected,
+            docSelected && !!pageGroups[0]?.pageGroupSelected,
           lastPageGroupSelected:
-            docSelected && pageGroups[pageGroups.length - 1]?.pageGroupSelected,
+            docSelected && !!pageGroups[pageGroups.length - 1]?.pageGroupSelected,
           noCitations: docSelected && !pageGroups.length,
         };
       }),
     [citations, documentId, selectedCitationId, docs]
   );
 
-  const { dispatchHandler, dispatchUnlessError } = useDispatchHandler();
+  const { dispatchUnlessError } = useDispatchHandler();
 
   return (
     <div id="sidebar" className="unselectable" onClick={dispatchUnlessError({ type: "selectCitation" })}>
@@ -105,127 +118,17 @@ export function Sidebar() {
       </div>
       <div className="sidebar-divider" />
       <div id="docs">
-        {groupedCitations.map(
-          ({
-            doc: { documentId, pdfUrl, name },
-            docSelected,
-            pageGroups,
-            firstPageGroupSelected,
-            lastPageGroupSelected,
-            noCitations,
-          }) => {
-            return (
-              <div className="doc" key={documentId}>
-                <DocSpacer docSelected={docSelected} className="prefix" />
-                <div
-                  className={`doc-main ${docSelected ? "selected" : "unselected"}`}
-                >
-                  <DocHeader
-                    firstPageGroupSelected={firstPageGroupSelected}
-                    docSelected={docSelected}
-                    noCitations={noCitations}
-                    documentId={documentId}
-                    name={name ?? pdfUrl}
-                  />
-                  {ux.mode === ApplicationMode.PendingCitation && ux.documentId === documentId && (
-                    <button
-                      type="button"
-                      className="pending-citation"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        document.getElementById("pending-citation-highlight")?.scrollIntoView({
-                          block: "center",
-                          inline: "nearest",
-                        });
-                      }}
-                    >
-                      <strong>Pending citation</strong>
-                      <span>Page {ux.pageNumber}: {ux.excerpt}</span>
-                    </button>
-                  )}
-                  {pageGroups.map(
-                    (
-                      {
-                        firstPage,
-                        lastPage,
-                        citation: { citationId, excerpt, review },
-                        pageGroupSelected,
-                        prevPageGroupSelected,
-                        nextPageGroupSelected,
-                      },
-                      key
-                    ) => (
-                      <PageGroupHeader
-                        firstPage={firstPage}
-                        lastPage={lastPage}
-                        pageGroupSelected={pageGroupSelected}
-                        prevPageGroupSelected={prevPageGroupSelected}
-                        nextPageGroupSelected={nextPageGroupSelected}
-                        key={key}
-                        onClick={
-                          pageGroupSelected
-                            ? undefined
-                            : dispatchUnlessError({
-                              type: "selectCitation",
-                              citationId,
-                            })
-                        }
-                      >
-                        <CitationUX
-                          key={citationId}
-                          citationId={citationId}
-                          review={review}
-                          excerpt={excerpt}
-                          selected={
-                            selectedCitationId === citationId
-                          }
-                        />
-                      </PageGroupHeader>
-                    )
-                  )}
-                  <div className="doc-footer">
-                    <div
-                      className={
-                        docSelected
-                          ? lastPageGroupSelected
-                            ? "last-page-group-selected"
-                            : "selected"
-                          : "unselected"
-                      }
-                    />
-                  </div>
-                </div>
-                {!docSelected && <div className="sidebar-divider" />}
-                <DocSpacer docSelected={docSelected} className="suffix" />
-              </div>
-            );
-          }
-        )}
+        {groupedCitations.map((group) => (
+          <SidebarDocument
+            key={group.doc.documentId}
+            group={group}
+            ux={ux}
+            selectedCitationId={selectedCitationId}
+          />
+        ))}
         <div className="answer-epilogue" key="answer-epilogue">
           {isError && (
-            <div>
-              {asyncState.status === "error" && asyncState.event.type === "addCitation" && (
-                <p role="alert">
-                  Citation save failed: {asyncState.error}. The server may have saved it
-                  despite the error. Check the backend before retrying to avoid duplicates.
-                </p>
-              )}
-              {asyncState.status === "error" && asyncState.event.type === "updateBounds" &&
-                asyncState.event.excerpt !== undefined && (
-                  <p role="alert">Citation resize save failed: {asyncState.error}. Retry or revert to the editable resize.</p>
-                )}
-              {asyncState.status === "error" && asyncState.event.type === "deleteCitation" && (
-                <p role="alert">Citation delete failed: {asyncState.error}. Retry or revert to keep it.</p>
-              )}
-              &nbsp;
-              <button onClick={dispatchHandler({ type: "asyncRetry" })}>
-                Retry
-              </button>
-              &nbsp;
-              <button onClick={dispatchHandler({ type: "asyncRevert" })}>
-                Revert
-              </button>
-            </div>
+            <AsyncErrorActions asyncState={asyncState} />
           )}
           <div id="answer">
             <div className="answer-section">
@@ -249,6 +152,141 @@ export function Sidebar() {
     </div>
   );
 }
+
+const SidebarDocument = ({
+  group: {
+    doc: { documentId, pdfUrl, name },
+    docSelected,
+    pageGroups,
+    firstPageGroupSelected,
+    lastPageGroupSelected,
+    noCitations,
+  },
+  ux,
+  selectedCitationId,
+}: {
+  group: DocumentGroup;
+  ux: LoadedState["ux"];
+  selectedCitationId: string | undefined;
+}) => {
+  const { dispatchUnlessError } = useDispatchHandler();
+
+  return (
+    <div className="doc">
+      <DocSpacer docSelected={docSelected} className="prefix" />
+      <div className={`doc-main ${docSelected ? "selected" : "unselected"}`}>
+        <DocHeader
+          firstPageGroupSelected={firstPageGroupSelected}
+          docSelected={docSelected}
+          noCitations={noCitations}
+          documentId={documentId}
+          name={name ?? pdfUrl}
+        />
+        {ux.mode === ApplicationMode.PendingCitation && ux.documentId === documentId && (
+          <button
+            type="button"
+            className="pending-citation"
+            onClick={(event) => {
+              event.stopPropagation();
+              document.getElementById("pending-citation-highlight")?.scrollIntoView({
+                block: "center",
+                inline: "nearest",
+              });
+            }}
+          >
+            <strong>Pending citation</strong>
+            <span>Page {ux.pageNumber}: {ux.excerpt}</span>
+          </button>
+        )}
+        {pageGroups.map(
+          (
+            {
+              firstPage,
+              lastPage,
+              citation: { citationId, excerpt, review },
+              pageGroupSelected,
+              prevPageGroupSelected,
+              nextPageGroupSelected,
+            },
+            key
+          ) => (
+            <PageGroupHeader
+              firstPage={firstPage}
+              lastPage={lastPage}
+              pageGroupSelected={pageGroupSelected}
+              prevPageGroupSelected={prevPageGroupSelected}
+              nextPageGroupSelected={nextPageGroupSelected}
+              key={key}
+              onClick={
+                pageGroupSelected
+                  ? undefined
+                  : dispatchUnlessError({
+                    type: "selectCitation",
+                    citationId,
+                  })
+              }
+            >
+              <CitationUX
+                key={citationId}
+                citationId={citationId}
+                review={review}
+                excerpt={excerpt}
+                selected={selectedCitationId === citationId}
+              />
+            </PageGroupHeader>
+          )
+        )}
+        <div className="doc-footer">
+          <div
+            className={
+              docSelected
+                ? lastPageGroupSelected
+                  ? "last-page-group-selected"
+                  : "selected"
+                : "unselected"
+            }
+          />
+        </div>
+      </div>
+      {!docSelected && <div className="sidebar-divider" />}
+      <DocSpacer docSelected={docSelected} className="suffix" />
+    </div>
+  );
+};
+
+const AsyncErrorActions = ({
+  asyncState,
+}: {
+  asyncState: LoadedState["asyncState"];
+}) => {
+  const { dispatchHandler } = useDispatchHandler();
+
+  return (
+    <div>
+      {asyncState.status === "error" && asyncState.event.type === "addCitation" && (
+        <p role="alert">
+          Citation save failed: {asyncState.error}. The server may have saved it
+          despite the error. Check the backend before retrying to avoid duplicates.
+        </p>
+      )}
+      {asyncState.status === "error" && asyncState.event.type === "updateBounds" &&
+        asyncState.event.excerpt !== undefined && (
+          <p role="alert">Citation resize save failed: {asyncState.error}. Retry or revert to the editable resize.</p>
+        )}
+      {asyncState.status === "error" && asyncState.event.type === "deleteCitation" && (
+        <p role="alert">Citation delete failed: {asyncState.error}. Retry or revert to keep it.</p>
+      )}
+      &nbsp;
+      <button onClick={dispatchHandler({ type: "asyncRetry" })}>
+        Retry
+      </button>
+      &nbsp;
+      <button onClick={dispatchHandler({ type: "asyncRevert" })}>
+        Revert
+      </button>
+    </div>
+  );
+};
 
 const DocSpacer = ({
   docSelected,
