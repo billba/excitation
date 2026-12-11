@@ -61,6 +61,7 @@ const AddExcerptToAnswer = ({
     <IconButton
       ariaLabel="Add citation excerpt to answer"
       className="large-icon add-excerpt-to-answer"
+      iconClassName="large-icon"
       onMouseDown={captureSelection}
       onClick={addExcerpt}
       DefaultIcon={AddCircleRegular}
