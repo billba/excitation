@@ -529,7 +529,7 @@ describe("pending citations", () => {
       typeof element.type === "function" && element.type.name === "CitationOverlay");
     if (!element) throw new Error("Missing citation overlay");
     const overlay = (element.type as () => ReactElement)();
-    const highlight = findElement(overlay, element => element.props.className === "select-highlight-svg");
+    const highlight = findElement(overlay, element => element.props.className === "highlight-svg");
     expect(highlight?.props.polygons).toEqual([[1, 1, 2, 1, 2, 2, 1, 2]]);
     expect(findElement(overlay, element => element.props.id === "floater")).toBeUndefined();
     expect(findElement(overlay, element => element.props.id === "start-resize")).toBeUndefined();

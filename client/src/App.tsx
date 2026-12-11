@@ -1,4 +1,3 @@
-import "./App.css";
 import { useLoadForm, useAppStateValue, useAsyncStateMachine, useDispatchAppState } from "./State";
 import { AnswerPanel } from "./AnswerPanel";
 import { useParams } from "react-router";

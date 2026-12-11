@@ -23,7 +23,6 @@ import { HoverableIcon } from "./Hooks.tsx";
 import { LoadedState, Review, ApplicationMode, ResizeHandle } from "./Types";
 import { getDocumentId, getPageNumber, getCitation, canResizeCitation, isResizeMode } from "./StateUtils";
 
-const colors = ["#00acdc", "#00ac00", "#f07070"];
 const multiple = 72;
 
 // this type is defined deep in react-pdf and I can't figure out how to import it
@@ -178,13 +177,10 @@ export function Viewer() {
 
 interface HighlightSvgProps {
   polygons: number[][];
-  width: number;
-  height: number;
-  color: string;
   className?: string;
 }
 
-const HighlightSvg = ({ polygons, width, height, color, className }: HighlightSvgProps) => {
+const HighlightSvg = ({ polygons, className }: HighlightSvgProps) => {
 
   className = className || "highlight-svg";
 
@@ -222,23 +218,13 @@ const HighlightSvg = ({ polygons, width, height, color, className }: HighlightSv
   });
 
   return (
-    <svg
-      className={className}
-      style={{
-        width,
-        height,
-      }}
-    // data-citation-index={citationIndex}
-    >
+    <svg className={className}>
       <g className="citation-group">
         {/* First render all the fill areas that capture hover events */}
         {allPaths.map((d, i) => (
           <path
             key={`area-${i}`}
             d={d}
-            fill={color}
-            fillOpacity={0.01}
-            stroke="none"
             className="citation-area-highlight"
           />
         ))}
@@ -247,9 +233,6 @@ const HighlightSvg = ({ polygons, width, height, color, className }: HighlightSv
           <path
             key={`outline-${i}`}
             d={d}
-            fill="none"
-            stroke={color}
-            strokeWidth={2}
             className="citation-path-highlight"
             pointerEvents="none"
           />
@@ -259,10 +242,6 @@ const HighlightSvg = ({ polygons, width, height, color, className }: HighlightSv
   );
 
 }
-
-const floaterHeight = 32;
-const handleWidth = 6;
-const strokeWidth = 2;
 
 interface CitationResizeHandlesProps {
   polygons: number[][];
@@ -274,10 +253,10 @@ const citationResizeHandles = ({ polygons, onSelectHandle }: CitationResizeHandl
   const end = polygons[polygons.length - 1];
   return <>
     <div className="resize-handle" id="start-resize" aria-label="Resize citation start" style={{
-      left: start[0] * multiple, top: start[1] * multiple - strokeWidth,
+      left: start[0] * multiple, top: start[1] * multiple,
     }} onMouseDown={onSelectHandle(ResizeHandle.Start)} />
     <div className="resize-handle" id="end-resize" aria-label="Resize citation end" style={{
-      left: end[4] * multiple, top: end[5] * multiple - handleWidth - strokeWidth,
+      left: end[4] * multiple, top: end[5] * multiple,
     }} onMouseDown={onSelectHandle(ResizeHandle.End)} />
   </>;
 };
@@ -301,7 +280,6 @@ const CitationOverlay = () => {
     throw new Error(`Selected citation ${ux.citationId} not found`);
   }
   const review = citation?.review ?? Review.Unreviewed;
-  const color = colors[review];
   const citationHighlights = ux.mode === ApplicationMode.ViewingCitation ? ux.citationHighlights : [];
   const bounds = isResizing ? ux.currentBounds : isPending || isSelecting ? ux.bounds : undefined;
   const polygons = bounds
@@ -318,15 +296,10 @@ const CitationOverlay = () => {
   const startPolygon = polygons[0];
   // for now we'll center the floater on top of the top polygon
   const highlightWidth = (startPolygon[4] - startPolygon[0]) * multiple;
-  const highlightMiddle = startPolygon[0] * multiple + highlightWidth / 2;
-  const floaterWidth = Math.max(160, highlightWidth);
-
   const floaterStyle = {
-    left: highlightMiddle - floaterWidth / 2,
-    top: startPolygon[1] * multiple - floaterHeight,
-    width: floaterWidth,
-    height: floaterHeight,
-    color
+    left: startPolygon[0] * multiple + highlightWidth / 2,
+    top: startPolygon[1] * multiple,
+    width: highlightWidth,
   }
 
   const reviewCitation = (review: Review) => citation &&
@@ -420,32 +393,24 @@ const CitationOverlay = () => {
 
   return (
     <div
-      className={`viewer-citations${isResizing ? ` resize-draft${ux.mode === ApplicationMode.ResizingCitation ? " resize-dragging" : ""}` : citation ? " saved-citation" : ""}`}
-      style={{
-        ...viewer,
-        zIndex: 1000,
-      }}
+      data-review={Review[review].toLowerCase()}
+      className={["viewer-citations", isResizing && "resize-draft", ux.mode === ApplicationMode.ResizingCitation && "resize-dragging"]
+        .filter(Boolean).join(" ")}
+      style={viewer}
     >
       {isResizing && (
         <HighlightSvg
           polygons={originals}
-          width={viewer.width}
-          height={viewer.height}
-          color={color}
           className="highlight-svg resize-original-svg"
         />
       )}
       <HighlightSvg
         polygons={polygons}
-        width={viewer.width}
-        height={viewer.height}
-        color={color}
-        className={isResizing ? "highlight-svg resize-proposed-svg" :
-          isSelecting ? "select-highlight-svg" : isPending ? "highlight-svg select-highlight-svg" : "highlight-svg"}
+        className={isResizing ? "highlight-svg resize-proposed-svg" : "highlight-svg"}
       />
       {isPending && (
         <span id="pending-citation-highlight" aria-hidden="true" style={{
-          position: "absolute", left: startPolygon[0] * multiple, top: startPolygon[1] * multiple,
+          left: startPolygon[0] * multiple, top: startPolygon[1] * multiple,
         }} />
       )}
       {!isSelecting && !isResizing && (
@@ -470,9 +435,8 @@ const CitationOverlay = () => {
         </div>
       )}
       {ux.mode === ApplicationMode.ResizePending && (
-        <div id="floater" className="review" onMouseDown={event => event.stopPropagation()} style={{
-          left: startPolygon[0] * multiple, top: startPolygon[1] * multiple - floaterHeight,
-          width: 160, height: floaterHeight, color,
+        <div id="floater" className="review resize-pending" onMouseDown={event => event.stopPropagation()} style={{
+          left: startPolygon[0] * multiple, top: startPolygon[1] * multiple,
         }}>
           <div /><div />
           <button type="button" className="resize-control accept-citation" aria-label="Approve resize" disabled={isAsyncing}
