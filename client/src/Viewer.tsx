@@ -403,7 +403,8 @@ const CitationOverlay = () => {
   return (
     <div
       data-review={Review[review].toLowerCase()}
-      className={`viewer-citations${isResizing ? ` resize-draft${ux.mode === ApplicationMode.ResizingCitation ? " resize-dragging" : ""}` : citation ? " saved-citation" : ""}`}
+      className={["viewer-citations", isResizing && "resize-draft", ux.mode === ApplicationMode.ResizingCitation && "resize-dragging"]
+        .filter(Boolean).join(" ")}
       style={viewer}
     >
       {isResizing && (
@@ -418,8 +419,7 @@ const CitationOverlay = () => {
         polygons={polygons}
         width={viewer.width}
         height={viewer.height}
-        className={isResizing ? "highlight-svg resize-proposed-svg" :
-          isSelecting ? "select-highlight-svg" : isPending ? "highlight-svg select-highlight-svg" : "highlight-svg"}
+        className={isResizing ? "highlight-svg resize-proposed-svg" : "highlight-svg"}
       />
       {isPending && (
         <span id="pending-citation-highlight" aria-hidden="true" style={{

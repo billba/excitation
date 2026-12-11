@@ -14,13 +14,16 @@ export const HoverableIcon = ({
   MaskIcon,
   classes,
   onClick,
-}: Props) => (
-  <div
-    className={`icon-container hoverable ${classes}`}
-    onMouseDown={onClick}
-  >
-    {MaskIcon && <MaskIcon className="icon floating background" />}
-    <DefaultIcon className={`icon default ${MaskIcon ? "floating" : ""}`} />
-    <HoverIcon className={`icon hover ${MaskIcon ? "floating" : ""}`} />
-  </div>
-);
+}: Props) => {
+  const floating = MaskIcon ? "floating" : "";
+  return (
+    <div
+      className={`icon-container hoverable ${classes}`}
+      onMouseDown={onClick}
+    >
+      {MaskIcon && <MaskIcon className="icon floating background" />}
+      <DefaultIcon className={`icon default ${floating}`} />
+      <HoverIcon className={`icon hover ${floating}`} />
+    </div>
+  );
+};

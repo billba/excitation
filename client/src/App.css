@@ -457,9 +457,10 @@ h1 {
   }
 }
 
-.highlight-svg,
-.select-highlight-svg {
+.highlight-svg {
   position: absolute;
+  top: 0;
+  left: 0;
   pointer-events: none;
   z-index: 900;
 
@@ -478,11 +479,6 @@ h1 {
     stroke: var(--citation-color);
     stroke-width: var(--citation-stroke-width);
   }
-}
-
-.select-highlight-svg {
-  top: 0;
-  left: 0;
 }
 
 #floater {

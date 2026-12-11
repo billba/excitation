@@ -118,8 +118,7 @@ export function Sidebar() {
               <div className="doc" key={documentId}>
                 <DocSpacer docSelected={docSelected} className="prefix" />
                 <div
-                  className={`doc-main ${docSelected ? "selected" : "unselected"
-                    }`}
+                  className={`doc-main ${docSelected ? "selected" : "unselected"}`}
                 >
                   <DocHeader
                     firstPageGroupSelected={firstPageGroupSelected}
@@ -281,8 +280,7 @@ const DocHeader = ({
   return (
     <>
       <div
-        className={`doc-header ${firstPageGroupSelected ? "first-page-selected" : ""
-          }`}
+        className="doc-header"
         onClick={
           docSelected
             ? undefined
