@@ -85,6 +85,16 @@ function renderComponent(element: ReactElement): ReactElement {
   return rendered;
 }
 
+function findElementInComponent(
+  node: unknown,
+  componentName: string,
+  predicate: (element: ReactElement) => boolean
+): ReactElement | undefined {
+  const component = findElement(node, element =>
+    typeof element.type === "function" && element.type.name === componentName);
+  return component ? findElement(renderComponent(component), predicate) : undefined;
+}
+
 describe("pending citations", () => {
   let store: ReturnType<typeof createStore>;
   const setMouseDown = vi.fn();
@@ -505,7 +515,11 @@ describe("pending citations", () => {
         send({ type: "errorUpdateBounds", citationId: "saved", questionIndex: 0 });
         expect(loaded().ux).toEqual(draft);
         viewer();
-        const alert = findElement(Sidebar(), element => element.props.role === "alert");
+        const alert = findElementInComponent(
+          Sidebar(),
+          "AsyncErrorActions",
+          element => element.props.role === "alert"
+        );
         expect(alert?.props.children.join("")).toContain("Citation resize save failed: Resize network failure");
         send({ type: "asyncRetry" });
         expect(loaded().asyncState).toMatchObject({ status: "pending", event: saving.event });
@@ -755,8 +769,11 @@ describe("pending citations", () => {
     const getElementById = vi.fn((id: string) =>
       id === anchor?.props.id ? { scrollIntoView } : null);
     vi.stubGlobal("document", { getElementById });
-    const button = findElement(Sidebar(), element =>
-      element.type === "button" && element.props.className === "pending-citation");
+    const button = findElementInComponent(
+      Sidebar(),
+      "SidebarDocument",
+      element => element.type === "button" && element.props.className === "pending-citation"
+    );
     expect(button).toBeDefined();
     const event = { stopPropagation: vi.fn() };
     button!.props.onClick(event);
