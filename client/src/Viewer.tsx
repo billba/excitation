@@ -252,8 +252,6 @@ const HighlightSvg = ({ polygons, width, height, className }: HighlightSvgProps)
 
 }
 
-const floaterHeight = 32;
-
 interface CitationResizeHandlesProps {
   polygons: number[][];
   onSelectHandle: (handle: ResizeHandle) => ((event: MouseEvent) => void) | undefined;
@@ -307,14 +305,10 @@ const CitationOverlay = () => {
   const startPolygon = polygons[0];
   // for now we'll center the floater on top of the top polygon
   const highlightWidth = (startPolygon[4] - startPolygon[0]) * multiple;
-  const highlightMiddle = startPolygon[0] * multiple + highlightWidth / 2;
-  const floaterWidth = Math.max(160, highlightWidth);
-
   const floaterStyle = {
-    left: highlightMiddle - floaterWidth / 2,
-    top: startPolygon[1] * multiple - floaterHeight,
-    width: floaterWidth,
-    height: floaterHeight,
+    left: startPolygon[0] * multiple + highlightWidth / 2,
+    top: startPolygon[1] * multiple,
+    width: highlightWidth,
   }
 
   const reviewCitation = (review: Review) => citation &&
@@ -410,10 +404,7 @@ const CitationOverlay = () => {
     <div
       data-review={Review[review].toLowerCase()}
       className={`viewer-citations${isResizing ? ` resize-draft${ux.mode === ApplicationMode.ResizingCitation ? " resize-dragging" : ""}` : citation ? " saved-citation" : ""}`}
-      style={{
-        ...viewer,
-        zIndex: 1000,
-      }}
+      style={viewer}
     >
       {isResizing && (
         <HighlightSvg
@@ -432,7 +423,7 @@ const CitationOverlay = () => {
       />
       {isPending && (
         <span id="pending-citation-highlight" aria-hidden="true" style={{
-          position: "absolute", left: startPolygon[0] * multiple, top: startPolygon[1] * multiple,
+          left: startPolygon[0] * multiple, top: startPolygon[1] * multiple,
         }} />
       )}
       {!isSelecting && !isResizing && (
@@ -457,9 +448,8 @@ const CitationOverlay = () => {
         </div>
       )}
       {ux.mode === ApplicationMode.ResizePending && (
-        <div id="floater" className="review" onMouseDown={event => event.stopPropagation()} style={{
-          left: startPolygon[0] * multiple, top: startPolygon[1] * multiple - floaterHeight,
-          width: 160, height: floaterHeight,
+        <div id="floater" className="review resize-pending" onMouseDown={event => event.stopPropagation()} style={{
+          left: startPolygon[0] * multiple, top: startPolygon[1] * multiple,
         }}>
           <div /><div />
           <button type="button" className="resize-control accept-citation" aria-label="Approve resize" disabled={isAsyncing}

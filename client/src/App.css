@@ -31,6 +31,8 @@
   --rounding-height: 3px;
   --citation-stroke-width: 2px;
   --handle-size: 10px;
+  --floater-height: 32px;
+  --floater-min-width: 160px;
   --icon-size: 30px;
 
   --sidebar-width: 400px;
@@ -443,6 +445,7 @@ h1 {
   position: absolute;
   background-color: transparent;
   pointer-events: none;
+  z-index: 1000;
   --citation-color: var(--color-highlight);
 
   &[data-review="approved"] {
@@ -484,12 +487,18 @@ h1 {
 
 #floater {
   color: var(--citation-color);
-  /* transition: opacity 200ms linear; */
-  /* transition: color 200ms linear; */
   position: relative;
   display: grid;
   grid-template-rows: var(--icon-size);
+  height: var(--floater-height);
+  min-width: var(--floater-min-width);
+  transform: translate(-50%, -100%);
   pointer-events: auto;
+
+  &.resize-pending {
+    width: var(--floater-min-width);
+    transform: translateY(-100%);
+  }
 
   &.review {
     grid-template-columns: auto var(--icon-size) var(--icon-size) var(--icon-size) var(--icon-size) auto;
@@ -666,6 +675,10 @@ h1 {
 body:has(.resize-dragging),
 body:has(.resize-dragging) * {
   cursor: nwse-resize !important;
+}
+
+#pending-citation-highlight {
+  position: absolute;
 }
 
 #start-resize {
