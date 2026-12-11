@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 import { useAppState, largeSmall } from "./State.ts";
-import { HoverableIcon } from "./Hooks.tsx";
+import { IconButton } from "./IconButton";
 import {
   DismissRegular,
   DismissFilled,
@@ -66,22 +66,22 @@ export const AnswerPanel = () => {
     setEditAnswer((prev) => (prev ?? answer ?? "") + excerpt);
 
   const Cancel = () => (
-    <HoverableIcon
+    <IconButton
+      ariaLabel="Cancel answer edit"
+      className="edit-cancel"
+      onClick={cancelEditAnswer}
       DefaultIcon={DismissRegular}
       HoverIcon={DismissFilled}
-      key="cancel"
-      classes="edit-cancel"
-      onClick={cancelEditAnswer}
     />
   );
 
   const Save = () => (
-    <HoverableIcon
+    <IconButton
+      ariaLabel="Save answer"
+      className="edit-save"
+      onClick={updateAnswer}
       DefaultIcon={CheckmarkRegular}
       HoverIcon={CheckmarkFilled}
-      key="save"
-      classes="edit-save"
-      onClick={updateAnswer}
     />
   );
 

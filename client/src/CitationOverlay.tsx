@@ -1,4 +1,4 @@
-import type { MouseEvent, ReactNode } from "react";
+import type { MouseEvent, MouseEventHandler } from "react";
 import {
   CheckmarkCircleFilled,
   CheckmarkCircleRegular,
@@ -12,55 +12,17 @@ import {
 } from "@fluentui/react-icons";
 import { RevertCircleRegular, RevertCircleFilled } from "./RevertCircle";
 import { useAsyncHelper, useDispatchHandler } from "./Hooks";
-import { HoverableIcon } from "./Hooks.tsx";
+import { IconButton } from "./IconButton";
 import { useAppStateValue } from "./State";
 import { LoadedState, Review, ApplicationMode, ResizeHandle } from "./Types";
 import { canResizeCitation, getCitation, isResizeMode } from "./StateUtils";
 import { HighlightSvg, multiple } from "./HighlightSvg";
 
 interface CitationActionProps {
-  onClick: ((event: MouseEvent) => void) | undefined;
+  ariaLabel?: string;
+  onClick: MouseEventHandler<HTMLButtonElement> | undefined;
   disabled: boolean;
 }
-
-interface CitationIconButtonProps extends CitationActionProps {
-  ariaLabel: string;
-  classes: string;
-  children: ReactNode;
-}
-
-const CitationIconButton = ({
-  ariaLabel,
-  classes,
-  disabled,
-  onClick,
-  children,
-}: CitationIconButtonProps) => (
-  <button
-    type="button"
-    className={`citation-icon-button ${classes}`}
-    aria-label={ariaLabel}
-    disabled={disabled}
-    onMouseDown={event => event.stopPropagation()}
-    onClick={onClick}
-  >
-    {children}
-  </button>
-);
-
-interface ApproveIconProps {
-  classes: string;
-}
-
-const ApproveIcon = ({ classes }: ApproveIconProps) => (
-  <HoverableIcon
-    DefaultIcon={CheckmarkCircleRegular}
-    HoverIcon={CheckmarkCircleFilled}
-    MaskIcon={CircleFilled}
-    classes={classes}
-    onClick={undefined}
-  />
-);
 
 interface CitationResizeHandlesProps {
   polygons: number[][];
@@ -80,108 +42,157 @@ const citationResizeHandles = ({ polygons, onSelectHandle }: CitationResizeHandl
   </>;
 };
 
-const Approved = ({ onClick, disabled }: CitationActionProps) => (
-  <CitationIconButton ariaLabel="Mark citation unreviewed" classes="unreview-citation" disabled={disabled} onClick={onClick}>
-    <HoverableIcon
-      DefaultIcon={CheckmarkCircleFilled}
-      HoverIcon={CheckmarkCircleRegular}
-      MaskIcon={CircleFilled}
-      classes="approved on unreview-citation"
-      onClick={undefined}
-    />
-  </CitationIconButton>
-);
-
-const Rejected = ({ onClick, disabled }: CitationActionProps) => (
-  <CitationIconButton ariaLabel="Mark citation unreviewed" classes="unreview-citation" disabled={disabled} onClick={onClick}>
-    <HoverableIcon
-      DefaultIcon={DismissCircleFilled}
-      HoverIcon={DismissCircleRegular}
-      MaskIcon={CircleFilled}
-      classes="rejected on unreview-citation"
-      onClick={undefined}
-    />
-  </CitationIconButton>
-);
-
-interface ApproveProps extends CitationActionProps {
-  ariaLabel: string;
-}
-
-const Approve = ({ ariaLabel, onClick, disabled }: ApproveProps) => (
-  <CitationIconButton ariaLabel={ariaLabel} classes="accept-citation" disabled={disabled} onClick={onClick}>
-    <ApproveIcon classes="approved off citation-control" />
-  </CitationIconButton>
-);
-
-const Reject = ({ onClick, disabled }: CitationActionProps) => (
-  <CitationIconButton ariaLabel="Reject citation" classes="reject-citation" disabled={disabled} onClick={onClick}>
-    <HoverableIcon
-      DefaultIcon={DismissCircleRegular}
-      HoverIcon={DismissCircleFilled}
-      MaskIcon={CircleFilled}
-      classes="rejected off citation-control"
-      onClick={undefined}
-    />
-  </CitationIconButton>
-);
-
-const Delete = ({ onClick, disabled }: CitationActionProps) => (
-  <CitationIconButton ariaLabel="Delete citation" classes="delete-citation" disabled={disabled} onClick={onClick}>
-    <HoverableIcon
-      DefaultIcon={SubtractCircleRegular}
-      HoverIcon={SubtractCircleFilled}
-      MaskIcon={CircleFilled}
-      classes="rejected off citation-control"
-      onClick={undefined}
-    />
-  </CitationIconButton>
-);
-
-const Prev = ({ onClick, disabled }: CitationActionProps) => (
-  <CitationIconButton ariaLabel="Previous citation page" classes="prev" disabled={disabled} onClick={onClick}>
-    <HoverableIcon
-      DefaultIcon={MoreCircleRegular}
-      HoverIcon={MoreCircleFilled}
-      MaskIcon={CircleFilled}
-      classes="prev"
-      onClick={undefined}
-    />
-  </CitationIconButton>
-);
-
-const Next = ({ onClick, disabled }: CitationActionProps) => (
-  <CitationIconButton ariaLabel="Next citation page" classes="next" disabled={disabled} onClick={onClick}>
-    <HoverableIcon
-      DefaultIcon={MoreCircleRegular}
-      HoverIcon={MoreCircleFilled}
-      MaskIcon={CircleFilled}
-      classes="next"
-      onClick={undefined}
-    />
-  </CitationIconButton>
-);
-
-const RevertResizeIcon = () => (
-  <HoverableIcon
-    DefaultIcon={RevertCircleRegular}
-    HoverIcon={RevertCircleFilled}
+const Approved = ({
+  ariaLabel = "Mark citation unreviewed",
+  onClick,
+  disabled,
+}: CitationActionProps) => (
+  <IconButton
+    ariaLabel={ariaLabel}
+    className="citation-icon-button unreview-citation"
+    iconClassName="approved on unreview-citation"
+    disabled={disabled}
+    onClick={onClick}
+    DefaultIcon={CheckmarkCircleFilled}
+    HoverIcon={CheckmarkCircleRegular}
     MaskIcon={CircleFilled}
-    classes="citation-control"
-    onClick={undefined}
   />
 );
 
-const ApproveResize = ({ onClick, disabled }: CitationActionProps) => (
-  <CitationIconButton ariaLabel="Approve resize" classes="resize-control accept-citation" disabled={disabled} onClick={onClick}>
-    <ApproveIcon classes="approved off citation-control" />
-  </CitationIconButton>
+const Rejected = ({
+  ariaLabel = "Mark citation unreviewed",
+  onClick,
+  disabled,
+}: CitationActionProps) => (
+  <IconButton
+    ariaLabel={ariaLabel}
+    className="citation-icon-button unreview-citation"
+    iconClassName="rejected on unreview-citation"
+    disabled={disabled}
+    onClick={onClick}
+    DefaultIcon={DismissCircleFilled}
+    HoverIcon={DismissCircleRegular}
+    MaskIcon={CircleFilled}
+  />
 );
 
-const RevertResize = ({ onClick, disabled }: CitationActionProps) => (
-  <CitationIconButton ariaLabel="Revert resize" classes="resize-control revert-resize" disabled={disabled} onClick={onClick}>
-    <RevertResizeIcon />
-  </CitationIconButton>
+const Approve = ({
+  ariaLabel = "Approve citation",
+  onClick,
+  disabled,
+}: CitationActionProps) => (
+  <IconButton
+    ariaLabel={ariaLabel}
+    className="citation-icon-button accept-citation"
+    iconClassName="approved off citation-control"
+    disabled={disabled}
+    onClick={onClick}
+    DefaultIcon={CheckmarkCircleRegular}
+    HoverIcon={CheckmarkCircleFilled}
+    MaskIcon={CircleFilled}
+  />
+);
+
+const Reject = ({
+  ariaLabel = "Reject citation",
+  onClick,
+  disabled,
+}: CitationActionProps) => (
+  <IconButton
+    ariaLabel={ariaLabel}
+    className="citation-icon-button reject-citation"
+    iconClassName="rejected off citation-control"
+    disabled={disabled}
+    onClick={onClick}
+    DefaultIcon={DismissCircleRegular}
+    HoverIcon={DismissCircleFilled}
+    MaskIcon={CircleFilled}
+  />
+);
+
+const Delete = ({
+  ariaLabel = "Delete citation",
+  onClick,
+  disabled,
+}: CitationActionProps) => (
+  <IconButton
+    ariaLabel={ariaLabel}
+    className="citation-icon-button delete-citation"
+    iconClassName="rejected off citation-control"
+    disabled={disabled}
+    onClick={onClick}
+    DefaultIcon={SubtractCircleRegular}
+    HoverIcon={SubtractCircleFilled}
+    MaskIcon={CircleFilled}
+  />
+);
+
+const Prev = ({
+  ariaLabel = "Previous citation page",
+  onClick,
+  disabled,
+}: CitationActionProps) => (
+  <IconButton
+    ariaLabel={ariaLabel}
+    className="citation-icon-button prev"
+    iconClassName="prev"
+    disabled={disabled}
+    onClick={onClick}
+    DefaultIcon={MoreCircleRegular}
+    HoverIcon={MoreCircleFilled}
+    MaskIcon={CircleFilled}
+  />
+);
+
+const Next = ({
+  ariaLabel = "Next citation page",
+  onClick,
+  disabled,
+}: CitationActionProps) => (
+  <IconButton
+    ariaLabel={ariaLabel}
+    className="citation-icon-button next"
+    iconClassName="next"
+    disabled={disabled}
+    onClick={onClick}
+    DefaultIcon={MoreCircleRegular}
+    HoverIcon={MoreCircleFilled}
+    MaskIcon={CircleFilled}
+  />
+);
+
+const ApproveResize = ({
+  ariaLabel = "Approve resize",
+  onClick,
+  disabled,
+}: CitationActionProps) => (
+  <IconButton
+    ariaLabel={ariaLabel}
+    className="citation-icon-button resize-control accept-citation"
+    iconClassName="approved off citation-control"
+    disabled={disabled}
+    onClick={onClick}
+    DefaultIcon={CheckmarkCircleRegular}
+    HoverIcon={CheckmarkCircleFilled}
+    MaskIcon={CircleFilled}
+  />
+);
+
+const RevertResize = ({
+  ariaLabel = "Revert resize",
+  onClick,
+  disabled,
+}: CitationActionProps) => (
+  <IconButton
+    ariaLabel={ariaLabel}
+    className="citation-icon-button resize-control revert-resize"
+    iconClassName="citation-control"
+    disabled={disabled}
+    onClick={onClick}
+    DefaultIcon={RevertCircleRegular}
+    HoverIcon={RevertCircleFilled}
+    MaskIcon={CircleFilled}
+  />
 );
 
 export const CitationOverlay = () => {
