@@ -29,6 +29,8 @@
   --color-icon: light-dark(#808080, #b6b6b6);
 
   --rounding-height: 3px;
+  --citation-stroke-width: 2px;
+  --handle-size: 10px;
   --icon-size: 30px;
 
   --sidebar-width: 400px;
@@ -441,6 +443,15 @@ h1 {
   position: absolute;
   background-color: transparent;
   pointer-events: none;
+  --citation-color: var(--color-highlight);
+
+  &[data-review="approved"] {
+    --citation-color: var(--color-approve);
+  }
+
+  &[data-review="rejected"] {
+    --citation-color: var(--color-reject);
+  }
 }
 
 .highlight-svg,
@@ -452,11 +463,17 @@ h1 {
   /* Path that covers the entire citation area to capture hover events */
   .citation-area-highlight {
     pointer-events: auto;
+    fill: var(--citation-color);
+    fill-opacity: 0.01;
+    stroke: none;
   }
 
   /* The visible outline stroke */
   .citation-path-highlight {
     pointer-events: none;
+    fill: none;
+    stroke: var(--citation-color);
+    stroke-width: var(--citation-stroke-width);
   }
 }
 
@@ -466,6 +483,7 @@ h1 {
 }
 
 #floater {
+  color: var(--citation-color);
   /* transition: opacity 200ms linear; */
   /* transition: color 200ms linear; */
   position: relative;
@@ -639,8 +657,9 @@ h1 {
   border-radius: 50%;
   z-index: 950;
   pointer-events: auto;
-  width: 6px;
-  height: 6px;
+  box-sizing: border-box;
+  width: var(--handle-size);
+  height: var(--handle-size);
   cursor: nwse-resize;
 }
 
@@ -650,11 +669,11 @@ body:has(.resize-dragging) * {
 }
 
 #start-resize {
-  transform: translate(-100%, -3px);
+  transform: translate(-100%, -50%);
 }
 
 #end-resize {
-  transform: translate(0%, 3px);
+  transform: translate(0, -50%);
 }
 
 .resize-original-svg {
