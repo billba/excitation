@@ -23,6 +23,7 @@ import {
 } from "./state/citations";
 import {
   handleNavigationAction,
+  isValidQuestionIndex,
   selectCitation,
 } from "./state/navigation";
 import { handleAsyncAction } from "./state/async";
@@ -160,7 +161,7 @@ export function appReducer(prevState: State, action: Action): State {
           case "loadFormSuccess": {
             const { questionIndex, docs, form } = action;
 
-            if (questionIndex >= action.form.questions.length) {
+            if (!isValidQuestionIndex(questionIndex, form.questions.length)) {
               newState = {
                 formStatus: FormStatus.Error,
                 error: "Invalid question index",

@@ -18,7 +18,11 @@ function firstCitedPage(state: LoadedState, documentId: number): number | undefi
     .flatMap(({ bounds }) =>
       bounds!.map(({ pageNumber }) => pageNumber)
     )
-    .sort()[0];
+    .sort((a, b) => a - b)[0];
+}
+
+export function isValidQuestionIndex(questionIndex: number, questionCount: number): boolean {
+  return Number.isInteger(questionIndex) && questionIndex >= 0 && questionIndex < questionCount;
 }
 
 function goto(state: LoadedState, pageNumber?: number, documentId?: number) {
@@ -155,6 +159,11 @@ export function removeCitation(state: LoadedState, citationId: string) {
 
 function selectQuestion(state: LoadedState, questionIndex: number) {
   const { questions } = state;
+  if (!isValidQuestionIndex(questionIndex, questions.length)) {
+    console.error("Invalid question index", questionIndex);
+    return;
+  }
+
   const largeAnswerPanel =
     questions[questionIndex].answer === undefined ? undefined : true;
   const nextCitation = findNextUnreviewedCitation(

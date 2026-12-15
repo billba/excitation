@@ -3,7 +3,7 @@ import { createStore } from "jotai";
 import { useEffect, useRef, useState, type MouseEvent, type ReactElement, isValidElement } from "react";
 import { Viewer } from "./Viewer";
 import { Sidebar } from "./Sidebar";
-import { stateAtom, useAppState, useAppStateValue, useAsyncStateMachine, useDispatchAppState } from "./State";
+import { appReducer, stateAtom, useAppState, useAppStateValue, useAsyncStateMachine, useDispatchAppState } from "./State";
 import { ApplicationMode, FormStatus, Review, ResizeHandle, type Action, type Citation, type FormDocument, type State } from "./Types";
 
 const useAtomMock = vi.hoisted(() => vi.fn<() => [State, (action: Action) => void]>());
@@ -151,6 +151,105 @@ describe("pending citations", () => {
         metadata: { formId: 1, formName: "test", templateName: "test" },
         questions: [{ questionId: 1, text: "Question", citations: [citation] }],
       },
+    });
+  });
+
+  it.each([-1, 1, 0.5, NaN, Infinity])(
+    "rejects invalid initial question index %s",
+    (questionIndex) => {
+      const { questions, metadata } = loadedState();
+      const result = appReducer({ formStatus: FormStatus.Loading }, {
+        type: "loadFormSuccess",
+        questionIndex,
+        docs: [doc],
+        form: { metadata, questions },
+      });
+      expect(result).toEqual({ formStatus: FormStatus.Error, error: "Invalid question index" });
+    }
+  );
+
+  it("rejects initial navigation when the form has no questions", () => {
+    const { metadata } = loadedState();
+    const result = appReducer({ formStatus: FormStatus.Loading }, {
+      type: "loadFormSuccess",
+      questionIndex: 0,
+      docs: [doc],
+      form: { metadata, questions: [] },
+    });
+    expect(result).toEqual({ formStatus: FormStatus.Error, error: "Invalid question index" });
+  });
+
+  it.each<Action>([
+    { type: "gotoQuestion", questionIndex: -1 },
+    { type: "gotoQuestion", questionIndex: 1 },
+    { type: "gotoQuestion", questionIndex: 0.5 },
+    { type: "gotoQuestion", questionIndex: NaN },
+    { type: "gotoQuestion", questionIndex: Infinity },
+    { type: "prevQuestion" },
+    { type: "nextQuestion" },
+  ])("rejects out-of-range question navigation: $type", (action) => {
+    const previous = loadedState();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      store.set(stateAtom, action);
+      expect(loadedState()).toBe(previous);
+      expect(error).toHaveBeenCalledWith("Invalid question index", expect.any(Number));
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it("navigates to a valid question", () => {
+    const { metadata, questions } = loadedState();
+    store = createStore();
+    store.set(stateAtom, { type: "loadForm" });
+    store.set(stateAtom, {
+      type: "loadFormSuccess",
+      questionIndex: 0,
+      docs: [doc],
+      form: {
+        metadata,
+        questions: [questions[0], { questionId: 2, text: "Next", citations: [] }],
+      },
+    });
+    store.set(stateAtom, { type: "nextQuestion" });
+    expect(loadedState().ux).toMatchObject({ questionIndex: 1, mode: ApplicationMode.Idle });
+    store.set(stateAtom, { type: "prevQuestion" });
+    expect(loadedState().ux.questionIndex).toBe(0);
+  });
+
+  it("uses numeric page order for document navigation and sidebar ranges", () => {
+    const { metadata, questions } = loadedState();
+    const citation: Citation = {
+      citationId: "multi-page",
+      documentId: 2,
+      excerpt: "multiple pages",
+      review: Review.Approved,
+      bounds: [10, 2].map(pageNumber => ({ ...bounds[0], pageNumber })),
+    };
+    store = createStore();
+    store.set(stateAtom, { type: "loadForm" });
+    store.set(stateAtom, {
+      type: "loadFormSuccess",
+      questionIndex: 0,
+      docs: [doc, { ...doc, documentId: 2, pages: 10 }, { ...doc, documentId: 3 }],
+      form: { metadata, questions: [{ ...questions[0], citations: [questions[0].citations[0], citation] }] },
+    });
+    store.set(stateAtom, { type: "goto", documentId: 2 });
+    expect(loadedState().ux).toMatchObject({
+      mode: ApplicationMode.ViewingDocument, documentId: 2, pageNumber: 2,
+    });
+
+    updateHooks();
+    const sidebarDocument = findElement(Sidebar(), element =>
+      typeof element.type === "function" &&
+      element.type.name === "SidebarDocument" &&
+      element.props.group.doc.documentId === 2);
+    expect(sidebarDocument?.props.group.pageGroups).toMatchObject([{ firstPage: 2, lastPage: 10 }]);
+
+    store.set(stateAtom, { type: "goto", documentId: 3 });
+    expect(loadedState().ux).toMatchObject({
+      mode: ApplicationMode.ViewingDocument, documentId: 3, pageNumber: 1,
     });
   });
 
