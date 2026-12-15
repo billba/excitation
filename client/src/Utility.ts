@@ -16,6 +16,10 @@ interface Column {
   lines: Line[];
 }
 
+export function sortBy<T>(sortFunction: (a: T) => number) {
+  return (a: T, b: T) => sortFunction(a) - sortFunction(b);
+}
+
 export const createCitationId = (formId: number, creator: string) => {
   return formId + "-" + creator + "-" + Date.now();
 };

@@ -1,48 +1,17 @@
 import {
   ApplicationMode,
   UXState,
-  IdleModeState,
-  AnswerModeState,
   ViewingDocumentModeState,
   ViewingCitationModeState,
-  EditingCitationModeState,
   SelectingNewCitationModeState,
   PendingCitationModeState,
   ResizingCitationModeState,
   ResizePendingModeState,
   LoadedState,
+  FormDocument,
   Citation,
   Review,
 } from "./Types";
-
-// Type guard functions to check what mode the UX state is in
-export function isIdleMode(ux: UXState): ux is IdleModeState {
-  return ux.mode === ApplicationMode.Idle;
-}
-
-export function isAnswerMode(ux: UXState): ux is AnswerModeState {
-  return ux.mode === ApplicationMode.Answer;
-}
-
-export function isViewingDocumentMode(ux: UXState): ux is ViewingDocumentModeState {
-  return ux.mode === ApplicationMode.ViewingDocument;
-}
-
-export function isViewingCitationMode(ux: UXState): ux is ViewingCitationModeState {
-  return ux.mode === ApplicationMode.ViewingCitation;
-}
-
-export function isEditingCitationMode(ux: UXState): ux is EditingCitationModeState {
-  return ux.mode === ApplicationMode.EditingCitation;
-}
-
-export function isSelectingNewCitationMode(ux: UXState): ux is SelectingNewCitationModeState {
-  return ux.mode === ApplicationMode.SelectingNewCitation;
-}
-
-export function isResizingCitationMode(ux: UXState): ux is ResizingCitationModeState {
-  return ux.mode === ApplicationMode.ResizingCitation;
-}
 
 export function isResizeMode(ux: UXState): ux is ResizingCitationModeState | ResizePendingModeState {
   return ux.mode === ApplicationMode.ResizingCitation || ux.mode === ApplicationMode.ResizePending;
@@ -60,21 +29,17 @@ export function canResizeCitation(citation?: Citation): boolean {
 // Helper to check if a mode has document context (i.e., documentId and pageNumber)
 export function hasDocumentContext(ux: UXState): ux is ViewingDocumentModeState |
   ViewingCitationModeState |
-  EditingCitationModeState |
   SelectingNewCitationModeState |
   PendingCitationModeState |
   ResizingCitationModeState |
-  ResizePendingModeState |
-  AnswerModeState {
-  return ux.mode !== ApplicationMode.Idle;
+  ResizePendingModeState {
+  return "documentId" in ux && "pageNumber" in ux;
 }
 
 // Helper to check if a mode has citation context
 export function hasCitationContext(ux: UXState): ux is ViewingCitationModeState |
-  EditingCitationModeState |
   ResizingCitationModeState | ResizePendingModeState {
   return ux.mode === ApplicationMode.ViewingCitation ||
-    ux.mode === ApplicationMode.EditingCitation ||
     isResizeMode(ux);
 }
 
@@ -86,6 +51,13 @@ export function getDocumentId(ux: UXState): number | undefined {
 // Helper to safely get pageNumber, returning undefined if not available
 export function getPageNumber(ux: UXState): number | undefined {
   return hasDocumentContext(ux) ? ux.pageNumber : undefined;
+}
+
+export function getDocument(state: LoadedState, documentId: number): FormDocument {
+  for (let i = state.docs.length - 1; i >= 0; i--) {
+    if (state.docs[i].documentId === documentId) return state.docs[i];
+  }
+  throw new Error(`Document with ID ${documentId} not found`);
 }
 
 /**

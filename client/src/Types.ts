@@ -1,178 +1,21 @@
 import { Bounds, DocIntResponse, Point } from "./di";
-
-export type PseudoBoolean = undefined | true;
+import type { FormAction, ViewerAction } from "./State";
+import type { AnswerAction } from "./state/answers";
+import type { AsyncAction } from "./state/async";
+import type { CitationReviewAction } from "./state/citation-review";
+import type { NavigationAction } from "./state/navigation";
+import type { ResizeAction } from "./state/citation-resize";
+import type { SelectionAction } from "./state/citation-add";
 
 export type Action =
-  | {
-    type: "loadForm";
-  }
-  | {
-    type: "loadFormError";
-    error: string;
-  }
-  | {
-    type: "loadFormSuccess";
-    form: Form;
-    questionIndex: number;
-    docs: FormDocument[];
-  }
-  | {
-    type: "contractAnswerPanel";
-  }
-  | {
-    type: "expandAnswerPanel";
-  }
-  | {
-    type: "selectCitation";
-    citationId?: string;
-    reviewCitation?: true;
-  }
-  | {
-    type: "gotoQuestion";
-    questionIndex: number;
-  }
-  | {
-    type: "prevQuestion";
-  }
-  | {
-    type: "nextQuestion";
-  }
-  | {
-    type: "prevPage";
-  }
-  | {
-    type: "nextPage";
-  }
-  | {
-    type: "goto";
-    documentId?: number;
-    pageNumber?: number;
-  }
-  | {
-    type: "setViewerSize";
-    width: number;
-    height: number;
-  }
-  | {
-    type: "errorAddSelection";
-    questionIndex: number;
-  }
-  | {
-    type: "reviewCitation";
-    citationId: string;
-    review: Review;
-  }
-  | {
-    type: "errorReviewCitation";
-    questionIndex: number;
-    citationId: string;
-  }
-  | {
-    type: "startEditExcerpt";
-  }
-  | {
-    type: "cancelEditExcerpt";
-  }
-  | {
-    type: "updateAnswer";
-    answer: string;
-  }
-  | {
-    type: "errorUpdateAnswer";
-    questionIndex: number;
-  }
-  | {
-    type: "errorUpdateBounds";
-    questionIndex: number;
-    citationId: string;
-  }
-  | {
-    type: "asyncLoading";
-  }
-  | {
-    type: "asyncSuccess";
-  }
-  | {
-    type: "asyncError";
-    error: string;
-  }
-  | {
-    type: "asyncRetry";
-  }
-  | {
-    type: "asyncRevert";
-  }
-  | {
-    type: "setSelectionStart";
-    start: Point;
-    end: Point;
-  }
-  | {
-    type: "setSelectionEnd";
-    end: Point;
-  }
-  | {
-    type: "endSelection";
-  }
-  | {
-    type: "enterIdleMode";
-  }
-  | {
-    type: "enterAnswerMode";
-    // Answer mode doesn't require document context
-  }
-  | {
-    type: "enterViewingDocumentMode";
-    // If coming from Idle mode, need these parameters
-    documentId?: number;
-    pageNumber?: number;
-  }
-  | {
-    type: "enterViewingCitationMode";
-    citationId: string;
-   
-  }
-  | {
-    type: "enterEditingCitationMode";
-    // No parameters needed - editing can only happen when a citation is already selected
-  }
-  | {
-    type: "enterResizingCitationMode";
-    handle?: ResizeHandle;
-  }
-  | {
-    type: "selectResizeHandle";
-    handle: ResizeHandle;
-  }
-  | {
-    type: "updateResizeDrag";
-    currentPointerPosition: { x: number, y: number };
-  }
-  | {
-    type: "stopResizeDrag";
-  }
-  | {
-    type: "completeResize";
-  }
-  | {
-    type: "cancelResize";
-  }
-  | {
-    type: "confirmSelection";
-  }
-  | {
-    type: "discardPendingCitation";
-  }
-  | {
-    type: "deleteCitation";
-  }
-  | {
-    type: "errorDeleteCitation";
-    citationId: string;
-  }
-  | {
-    type: "cancelSelection";
-  };
+  | FormAction
+  | ViewerAction
+  | AnswerAction
+  | AsyncAction
+  | CitationReviewAction
+  | NavigationAction
+  | ResizeAction
+  | SelectionAction;
 
 export type AsyncIdleState = {
   status: "idle";
@@ -191,11 +34,6 @@ export type AsyncLoadingState = {
   prevState: State;
   event: Event;
   onError: Action;
-  uxAtError?: UXState;
-};
-
-export type AsyncSuccessState = {
-  status: "success";
   uxAtError?: UXState;
 };
 
@@ -229,10 +67,8 @@ export enum FormStatus {
 // Application modes
 export enum ApplicationMode {
   Idle,                  // Renamed from Default
-  Answer,
   ViewingDocument,
   ViewingCitation,
-  EditingCitation,
   SelectingNewCitation,  // User is actively dragging to create a new citation
   PendingCitation,       // User has completed drag, shown pending citation with accept/delete buttons
   ResizingCitation,
@@ -262,11 +98,6 @@ export interface BaseDocumentModeState extends BaseUXState {
   pageNumber: number;
 }
 
-// Answer mode - focus on answering with document context
-export interface AnswerModeState extends BaseDocumentModeState {
-  mode: ApplicationMode.Answer;
-}
-
 // Document viewing mode - viewing a PDF document
 export interface ViewingDocumentModeState extends BaseDocumentModeState {
   mode: ApplicationMode.ViewingDocument;
@@ -281,11 +112,6 @@ export interface BaseCitationModeState extends BaseDocumentModeState {
 // Viewing an existing citation
 export interface ViewingCitationModeState extends BaseCitationModeState {
   mode: ApplicationMode.ViewingCitation;
-}
-
-// Editing citation text
-export interface EditingCitationModeState extends BaseCitationModeState {
-  mode: ApplicationMode.EditingCitation;
 }
 
 // Selecting a new citation area - now a dedicated mode for text selection
@@ -324,10 +150,8 @@ export interface ResizePendingModeState extends ResizeDraftState {
 // Union type of all possible mode states
 export type UXState = 
   | IdleModeState 
-  | AnswerModeState
   | ViewingDocumentModeState 
   | ViewingCitationModeState 
-  | EditingCitationModeState
   | SelectingNewCitationModeState
   | PendingCitationModeState
   | ResizingCitationModeState

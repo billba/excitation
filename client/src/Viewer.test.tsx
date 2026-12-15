@@ -154,6 +154,29 @@ describe("pending citations", () => {
     });
   });
 
+  it("reverts an optimistic review to the state before the save", () => {
+    const previous = loadedState();
+    store.set(stateAtom, {
+      type: "reviewCitation",
+      citationId: "other",
+      review: Review.Approved,
+    });
+    expect(loadedState().questions[0].citations[0].review).toBe(Review.Approved);
+    expect(previous.questions[0].citations[0].review).toBe(Review.Unreviewed);
+
+    store.set(stateAtom, { type: "asyncLoading" });
+    store.set(stateAtom, { type: "asyncError", error: "Save failed" });
+    store.set(stateAtom, {
+      type: "errorReviewCitation",
+      questionIndex: 0,
+      citationId: "other",
+    });
+    store.set(stateAtom, { type: "asyncRevert" });
+
+    expect(loadedState()).toBe(previous);
+    expect(loadedState().questions[0].citations[0].review).toBe(Review.Unreviewed);
+  });
+
   describe("saved citation resizing", () => {
       let store: ReturnType<typeof createStore>;
       const rect = (left: number, top: number, right: number, bottom: number) =>
@@ -286,7 +309,7 @@ describe("pending citations", () => {
         expect(loaded().ux).toMatchObject({ selectedExcerpt: excerpt });
       });
 
-      it.each(["click", "original", "cancel", "selectCitation", "nextPage", "gotoQuestion", "enterIdleMode", "setSelectionStart", "startEditExcerpt"] as const)(
+      it.each(["click", "original", "cancel", "selectCitation", "nextPage", "gotoQuestion", "setSelectionStart"] as const)(
         "discards without changing saved data or emitting events on %s", action => {
           if (action === "click") {
             send({ type: "selectResizeHandle", handle: ResizeHandle.Start });

@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from "react";
-import { useAppState, largeSmall } from "./State.ts";
+import { useAppState } from "./State.ts";
 import { IconButton } from "./IconButton";
 import {
   DismissRegular,
@@ -103,7 +103,7 @@ export const AnswerPanel = () => {
           </div>
           <textarea
             ref={answerRef}
-            className={`answer-text ${largeSmall(largeAnswerPanel)}`}
+            className={`answer-text ${largeAnswerPanel ? "large" : "small"}`}
             id="edit-answer"
             value={editAnswer ?? answer ?? ""}
             onChange={onChangeAnswer}

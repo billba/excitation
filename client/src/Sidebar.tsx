@@ -1,4 +1,5 @@
-import { useAppState, sortBy } from "./State";
+import { useAppState } from "./State";
+import { sortBy } from "./Utility";
 import {
   ReactNode,
   useMemo,
