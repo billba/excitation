@@ -14,6 +14,18 @@ import { canResizeCitation } from "./StateUtils";
 import { returnTextPolygonsFromDI } from "./Utility";
 import { Event, FormDocument, LoadForm, Review } from "./Types";
 
+function arraysAreEqual(arr1: number[], arr2: number[]) {
+  if (arr1.length !== arr2.length) return false;
+  return arr1.every((value, index) => value === arr2[index]);
+}
+
+export function boundsAreEqual(bounds1?: Bounds[], bounds2?: Bounds[]) {
+  if (bounds1 === undefined || bounds2 === undefined) return false;
+  if (bounds1.length !== bounds2.length) return false;
+  return bounds1.every((b1, index) => b1.pageNumber === bounds2[index].pageNumber &&
+    arraysAreEqual(b1.polygon, bounds2[index].polygon));
+}
+
 export async function loadFormData(formId: number) {
   const apiUrl = import.meta.env.VITE_API_URL;
   const form: LoadForm = await (

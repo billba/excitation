@@ -35,6 +35,7 @@ import {
   loadFormData,
   resizeCitationEndpoints,
   resizeCitationSummary,
+  boundsAreEqual,
 } from "./DocumentIntelligence";
 
 export function togglePseudoBoolean(pb: PseudoBoolean): PseudoBoolean {
@@ -62,18 +63,6 @@ const docFromIdAtom = atom<{ [id: number]: FormDocument }>((get) => {
 
 export function useDocFromId() {
   return useAtomValue(docFromIdAtom);
-}
-
-function arraysAreEqual(arr1: number[], arr2: number[]) {
-  if (arr1.length !== arr2.length) return false;
-  return arr1.every((value, index) => value === arr2[index]);
-}
-
-function boundsAreEqual(bounds1?: Citation["bounds"], bounds2?: Citation["bounds"]) {
-  if (bounds1 === undefined || bounds2 === undefined) return false;
-  if (bounds1.length !== bounds2.length) return false;
-  return bounds1.every((b1, index) => b1.pageNumber === bounds2[index].pageNumber &&
-    arraysAreEqual(b1.polygon, bounds2[index].polygon));
 }
 
 export function useLoadForm(formId: number, questionIndex = 0) {
