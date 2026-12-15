@@ -454,7 +454,7 @@ export function appReducer(prevState: State, action: Action): State {
 
 
               if (isResizeMode(state.ux) &&
-                ["startEditExcerpt", "enterEditingCitationMode", "reviewCitation", "updateAnswer", "enterSelectingNewCitationMode"].includes(action.type)) {
+                ["startEditExcerpt", "enterEditingCitationMode", "reviewCitation", "updateAnswer"].includes(action.type)) {
                 selectCitation(state.ux.citationId);
               }
 

@@ -17,9 +17,6 @@ export type Action =
     docs: FormDocument[];
   }
   | {
-    type: "toggleQuestionPanel";
-  }
-  | {
     type: "contractAnswerPanel";
   }
   | {
@@ -57,9 +54,6 @@ export type Action =
     height: number;
   }
   | {
-    type: "addSelection";
-  }
-  | {
     type: "errorAddSelection";
     questionIndex: number;
   }
@@ -80,15 +74,6 @@ export type Action =
     type: "cancelEditExcerpt";
   }
   | {
-    type: "updateExcerpt";
-    excerpt: string;
-  }
-  | {
-    type: "errorUpdateExcerpt";
-    questionIndex: number;
-    citationIndex: number;
-  }
-  | {
     type: "updateAnswer";
     answer: string;
   }
@@ -98,21 +83,6 @@ export type Action =
   }
   | {
     type: "errorUpdateBounds";
-    questionIndex: number;
-    citationId: string;
-  }
-  | {
-    type: "startEditExcerpt";
-  }
-  | {
-    type: "cancelEditExcerpt";
-  }
-  | {
-    type: "updateExcerpt";
-    excerpt: string;
-  }
-  | {
-    type: "errorUpdateExcerpt";
     questionIndex: number;
     citationId: string;
   }
@@ -142,9 +112,6 @@ export type Action =
     end: Point;
   }
   | {
-    type: "endSelectionHover";
-  }
-  | {
     type: "endSelection";
   }
   | {
@@ -168,9 +135,6 @@ export type Action =
   | {
     type: "enterEditingCitationMode";
     // No parameters needed - editing can only happen when a citation is already selected
-  }
-  | {
-    type: "enterSelectingNewCitationMode";
   }
   | {
     type: "enterResizingCitationMode";
