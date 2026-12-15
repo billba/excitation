@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { atom, useAtom, useAtomValue, useSetAtom } from "jotai";
+import { atomWithReducer } from "jotai/utils";
 import { create } from "mutative";
 import { getCitation } from "./StateUtils";
 import {
@@ -44,65 +45,48 @@ export function togglePseudoBoolean(pb: PseudoBoolean): PseudoBoolean {
 
 export const largeSmall = (large: PseudoBoolean) => (large ? "large" : "small");
 
-const _stateAtom = atom<State>({
-  formStatus: FormStatus.None,
-});
-
-const docFromIdAtom = atom<{ [id: number]: FormDocument }>((get) => {
-  const docFromId: { [id: number]: FormDocument } = {};
-  const state = get(_stateAtom) as LoadedState;
-
-  if (state.formStatus == FormStatus.Loaded) {
-    for (const doc of state.docs) {
-      docFromId[doc.documentId] = doc;
-    }
-  }
-
-  return docFromId;
-});
-
-export function useDocFromId() {
-  return useAtomValue(docFromIdAtom);
-}
-
 export function useLoadForm(formId: number, questionIndex = 0) {
   const [state, dispatch] = useAppState();
-  const { formStatus } = state;
+  const loadRequest = useRef<number>();
 
-  if (formStatus == FormStatus.Loading) {
-    return;
-  }
+  useEffect(() => {
+    if (state.formStatus === FormStatus.Loading ||
+      state.formStatus === FormStatus.Error) return;
 
-  if (formStatus == FormStatus.Error) {
-    return;
-  }
-
-  if (formStatus == FormStatus.Loaded && state.metadata.formId == formId) {
-    if (state.ux.questionIndex != questionIndex) {
-      dispatch({ type: "gotoQuestion", questionIndex });
+    if (state.formStatus === FormStatus.Loaded && state.metadata.formId === formId) {
+      if (state.ux.questionIndex !== questionIndex) {
+        dispatch({ type: "gotoQuestion", questionIndex });
+      }
+      return;
     }
-    return;
-  }
 
-  dispatch({ type: "loadForm" });
+    if (loadRequest.current === formId) return;
 
-  (async () => {
-    try {
-      const { form, docs } = await loadFormData(formId);
+    loadRequest.current = formId;
+    dispatch({ type: "loadForm" });
 
-      dispatch({
-        type: "loadFormSuccess",
-        form,
-        questionIndex,
-        docs,
-      });
-    } catch {
-      dispatch({
-        type: "loadFormError",
-        error: "Failed to load form",
-      });
-    }
-  })();
+    void (async () => {
+      try {
+        const { form, docs } = await loadFormData(formId);
+
+        dispatch({
+          type: "loadFormSuccess",
+          form,
+          questionIndex,
+          docs,
+        });
+      } catch {
+        dispatch({
+          type: "loadFormError",
+          error: "Failed to load form",
+        });
+      } finally {
+        if (loadRequest.current === formId) {
+          loadRequest.current = undefined;
+        }
+      }
+    })();
+  }, [dispatch, formId, questionIndex, state]);
 }
 
 // throughout the code we sort using functions that map items into a number
@@ -195,12 +179,13 @@ export const asyncHelpers = (asyncState: AsyncState) => {
   return { isAsyncing, isError };
 };
 
-export const stateAtom = atom<State, [Action], void>(
-  (get) => get(_stateAtom),
-
-  (get, set, action: Action) => {
-    const prevState = get(_stateAtom);
-    const docFromId = get(docFromIdAtom);
+export function appReducer(prevState: State, action: Action): State {
+    const docFromId: { [id: number]: FormDocument } = {};
+    if (prevState.formStatus === FormStatus.Loaded) {
+      for (const doc of prevState.docs) {
+        docFromId[doc.documentId] = doc;
+      }
+    }
 
     if (prevState.formStatus === FormStatus.Loaded &&
       prevState.asyncState.status !== "idle" &&
@@ -209,7 +194,7 @@ export const stateAtom = atom<State, [Action], void>(
         (prevState.asyncState.event.type === "updateBounds" && prevState.asyncState.event.excerpt !== undefined)) &&
       !["asyncLoading", "asyncSuccess", "asyncError", "asyncRetry", "asyncRevert", "errorAddSelection", "errorDeleteCitation", "errorUpdateBounds", "setViewerSize"].includes(action.type)) {
       console.warn("Cannot change the citation while it is being saved");
-      return;
+      return prevState;
     }
 
     // let's get some special cases out of the way
@@ -1147,12 +1132,32 @@ export const stateAtom = atom<State, [Action], void>(
     if (prevState === newState) {
       console.log("no state change");
     } else {
-      // debugger
       console.log("new state", newState);
-      set(_stateAtom, newState);
+    }
+    return newState;
+}
+
+export const stateAtom = atomWithReducer<State, Action>(
+  { formStatus: FormStatus.None },
+  appReducer
+);
+
+const docFromIdAtom = atom<{ [id: number]: FormDocument }>((get) => {
+  const docFromId: { [id: number]: FormDocument } = {};
+  const state = get(stateAtom);
+
+  if (state.formStatus === FormStatus.Loaded) {
+    for (const doc of state.docs) {
+      docFromId[doc.documentId] = doc;
     }
   }
-);
+
+  return docFromId;
+});
+
+export function useDocFromId() {
+  return useAtomValue(docFromIdAtom);
+}
 
 export function useAppState() {
   return useAtom(stateAtom);
