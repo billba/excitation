@@ -1,0 +1,214 @@
+import {
+  boundsAreEqual,
+  getSelectionDetails,
+} from "../DocumentIntelligence";
+import { hasDocumentContext, isResizeMode, getCitation, getDocument } from "../StateUtils";
+import {
+  ApplicationMode,
+  LoadedState,
+  Review,
+} from "../Types";
+import type { Point } from "../di";
+import { createCitationId } from "../Utility";
+import { asyncHelpers, setAsync } from "./async";
+import { selectCitation } from "./navigation";
+
+export type SelectionAction =
+  | { type: "setSelectionStart"; start: Point; end: Point }
+  | { type: "setSelectionEnd"; end: Point }
+  | { type: "endSelection" }
+  | { type: "confirmSelection" }
+  | { type: "discardPendingCitation" }
+  | { type: "deleteCitation" }
+  | { type: "errorDeleteCitation"; citationId: string }
+  | { type: "cancelSelection" }
+  | { type: "errorAddSelection"; questionIndex: number };
+
+export function handleSelectionAction(
+  state: LoadedState,
+  action: SelectionAction,
+  prevState: LoadedState
+) {
+  const { isAsyncing } = asyncHelpers(state.asyncState);
+
+  switch (action.type) {
+    case "setSelectionStart": {
+      if (!hasDocumentContext(state.ux)) {
+        console.error(
+          "Cannot enter SelectingNewCitationMode without document context"
+        );
+        return;
+      }
+
+      const { documentId, pageNumber } = state.ux;
+      const summary = getSelectionDetails(
+        getDocument(state, documentId).di,
+        pageNumber,
+        action.start,
+        action.end
+      );
+      state.ux = {
+        mode: ApplicationMode.SelectingNewCitation,
+        questionIndex: state.ux.questionIndex,
+        largeAnswerPanel: state.ux.largeAnswerPanel,
+        documentId,
+        pageNumber,
+        excerpt: summary.excerpt,
+        bounds: summary.bounds,
+        start: action.start,
+      };
+      break;
+    }
+
+    case "setSelectionEnd": {
+      if (state.ux.mode !== ApplicationMode.SelectingNewCitation) return;
+
+      const summary = getSelectionDetails(
+        getDocument(state, state.ux.documentId).di,
+        state.ux.pageNumber,
+        state.ux.start,
+        action.end
+      );
+      if (!boundsAreEqual(summary.bounds, state.ux.bounds)) {
+        state.ux.bounds = summary.bounds;
+        state.ux.excerpt = summary.excerpt;
+      }
+      break;
+    }
+
+    case "endSelection": {
+      if (state.ux.mode !== ApplicationMode.SelectingNewCitation) {
+        console.warn(
+          "Can only confirm selection when in SelectingNewCitation mode"
+        );
+        return;
+      }
+
+      const { bounds, excerpt } = state.ux;
+      if (!excerpt || !bounds?.length) {
+        console.warn("No valid excerpt found from user selection");
+        state.ux = {
+          mode: ApplicationMode.ViewingDocument,
+          questionIndex: state.ux.questionIndex,
+          largeAnswerPanel: state.ux.largeAnswerPanel,
+          documentId: state.ux.documentId,
+          pageNumber: state.ux.pageNumber,
+        };
+        return;
+      }
+
+      state.ux = {
+        mode: ApplicationMode.PendingCitation,
+        questionIndex: state.ux.questionIndex,
+        largeAnswerPanel: state.ux.largeAnswerPanel,
+        documentId: state.ux.documentId,
+        pageNumber: state.ux.pageNumber,
+        excerpt,
+        bounds,
+      };
+      break;
+    }
+
+    case "confirmSelection": {
+      if (
+        state.ux.mode !== ApplicationMode.PendingCitation ||
+        isAsyncing
+      ) {
+        console.warn("Cannot accept a citation without an idle draft");
+        return;
+      }
+
+      const { excerpt, bounds, documentId, questionIndex } = state.ux;
+      const citationId = createCitationId(state.metadata.formId, "client");
+      setAsync(state, prevState, {
+        event: {
+          type: "addCitation",
+          formId: state.metadata.formId,
+          questionId: state.questions[questionIndex].questionId,
+          documentId,
+          citationId,
+          excerpt,
+          bounds,
+          review: Review.Approved,
+          creator: "client",
+        },
+        onError: {
+          type: "errorAddSelection",
+          questionIndex,
+        },
+      });
+      break;
+    }
+
+    case "discardPendingCitation":
+    case "deleteCitation": {
+      if (
+        action.type === "discardPendingCitation" &&
+        isResizeMode(state.ux)
+      ) {
+        selectCitation(state, state.ux.citationId);
+        break;
+      }
+
+      if (state.ux.mode === ApplicationMode.PendingCitation) {
+        state.ux = {
+          mode: ApplicationMode.ViewingDocument,
+          questionIndex: state.ux.questionIndex,
+          largeAnswerPanel: state.ux.largeAnswerPanel,
+          documentId: state.ux.documentId,
+          pageNumber: state.ux.pageNumber,
+        };
+        break;
+      }
+
+      if (action.type === "discardPendingCitation") break;
+      if (state.ux.mode !== ApplicationMode.ViewingCitation) {
+        console.warn("Can only delete citation when in ViewingCitation mode");
+        return;
+      }
+
+      const citation = getCitation(state)!;
+      if (!citation.userAdded) {
+        console.warn("Can only delete user-added citations");
+        return;
+      }
+
+      setAsync(state, prevState, {
+        event: {
+          type: "deleteCitation",
+          citationId: citation.citationId,
+          creator: "client",
+        },
+        onError: {
+          type: "errorDeleteCitation",
+          citationId: citation.citationId,
+        },
+      });
+      break;
+    }
+
+    case "errorDeleteCitation":
+      selectCitation(state, action.citationId);
+      break;
+
+    case "cancelSelection": {
+      if (state.ux.mode !== ApplicationMode.SelectingNewCitation) {
+        console.warn(
+          "Can only cancel selection when in SelectingNewCitation mode"
+        );
+        return;
+      }
+      state.ux = {
+        questionIndex: state.ux.questionIndex,
+        largeAnswerPanel: state.ux.largeAnswerPanel,
+        mode: ApplicationMode.ViewingDocument,
+        documentId: state.ux.documentId,
+        pageNumber: state.ux.pageNumber,
+      };
+      break;
+    }
+
+    case "errorAddSelection":
+      break;
+  }
+}

@@ -1,4 +1,5 @@
-import { useAppState, sortBy } from "./State";
+import { useAppState } from "./State";
+import { sortBy } from "./Utility";
 import {
   ReactNode,
   useMemo,
@@ -68,7 +69,7 @@ export function Sidebar() {
               citation.bounds ?? [{ pageNumber: unlocatedPage }]
             )
               .map(({ pageNumber }) => pageNumber)
-              .sort();
+              .sort((a, b) => a - b);
             return {
               firstPage: pageNumbers[0],
               lastPage: pageNumbers[pageNumbers.length - 1],
