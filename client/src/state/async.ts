@@ -9,6 +9,7 @@ import {
 } from "../Types";
 import { getCitation } from "../StateUtils";
 import { removeCitation, selectCitation } from "./navigation";
+import { citationBaseline } from "./citations";
 
 export const asyncHelpers = (asyncState: AsyncState) => {
   const isAsyncing = asyncState.status !== "idle";
@@ -86,6 +87,7 @@ export function handleAsyncAction(
           review: event.review,
           userAdded: true,
         };
+        citation.baseline = citationBaseline(citation);
         question.citations.push(citation);
         if (state.ux.mode === ApplicationMode.PendingCitation) {
           selectCitation(state, citation.citationId);

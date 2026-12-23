@@ -15,7 +15,7 @@ import {
   resizeCitationEndpoints,
   resizeCitationSummary,
 } from "../DocumentIntelligence";
-import { citationHighlightsFor } from "./citations";
+import { citationHighlightsFor, isCitationModified } from "./citations";
 import { asyncHelpers, setAsync } from "./async";
 import { selectCitation } from "./navigation";
 
@@ -26,6 +26,7 @@ export type ResizeAction =
   | { type: "stopResizeDrag" }
   | { type: "completeResize" }
   | { type: "cancelResize" }
+  | { type: "revertSavedResize" }
   | { type: "errorUpdateBounds"; questionIndex: number; citationId: string };
 
 export function handleResizeAction(
@@ -212,6 +213,35 @@ export function handleResizeAction(
         citationId: citation.citationId,
         citationHighlights: citationHighlightsFor(citation),
       };
+      break;
+    }
+
+    case "revertSavedResize": {
+      if (state.ux.mode !== ApplicationMode.ViewingCitation || isAsyncing) {
+        console.warn("Cannot revert a saved resize without an idle selected citation");
+        return;
+      }
+      const citation = getCitation(state);
+      if (!citation?.baseline || citation.review !== Review.Unreviewed || !isCitationModified(citation)) {
+        console.warn("Cannot revert an unchanged or reviewed citation");
+        return;
+      }
+      const { baseline } = citation;
+      setAsync(state, prevState, {
+        event: {
+          type: "updateBounds",
+          citationId: citation.citationId,
+          bounds: baseline.bounds,
+          excerpt: baseline.excerpt,
+          review: Review.Unreviewed,
+          creator: "client",
+        },
+        onError: {
+          type: "errorUpdateBounds",
+          questionIndex: state.ux.questionIndex,
+          citationId: citation.citationId,
+        },
+      });
       break;
     }
 

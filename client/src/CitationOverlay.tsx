@@ -17,6 +17,7 @@ import { useAppStateValue } from "./State";
 import { LoadedState, Review, ApplicationMode, ResizeHandle } from "./Types";
 import { canResizeCitation, getCitation, isResizeMode } from "./StateUtils";
 import { HighlightSvg, multiple } from "./HighlightSvg";
+import { isCitationModified } from "./state/citations";
 
 interface CitationActionProps {
   ariaLabel?: string;
@@ -290,7 +291,9 @@ export const CitationOverlay = () => {
                 onClick={approveClick}
                 disabled={isAsyncing}
               />
-              {isPending || citation?.userAdded ? (
+              {citation && isCitationModified(citation) ? (
+                <RevertResize onClick={dispatchUnlessAsyncing({ type: "revertSavedResize" })} disabled={isAsyncing} />
+              ) : isPending || citation?.userAdded ? (
                 <Delete onClick={dispatchUnlessAsyncing({ type: "deleteCitation" })} disabled={isAsyncing} />
               ) : (
                 <Reject onClick={reviewCitation(Review.Rejected)} disabled={isAsyncing} />

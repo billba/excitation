@@ -4,7 +4,7 @@ import {
   ReactNode,
   useMemo,
 } from "react";
-import { ApplicationMode, LoadedState, Citation } from "./Types";
+import { ApplicationMode, LoadedState, Citation, Review } from "./Types";
 import { CitationUX } from "./Citation";
 import { getDocumentId, hasCitationContext } from "./StateUtils";
 import {
@@ -272,7 +272,10 @@ const AsyncErrorActions = ({
       )}
       {asyncState.status === "error" && asyncState.event.type === "updateBounds" &&
         asyncState.event.excerpt !== undefined && (
-          <p role="alert">Citation resize save failed: {asyncState.error}. Retry or revert to the editable resize.</p>
+          <p role="alert">
+            {asyncState.event.review === Review.Unreviewed ? "Citation revert save failed: " : "Citation resize save failed: "}
+            {asyncState.error}. {asyncState.event.review === Review.Unreviewed ? "Retry or cancel the revert." : "Retry or revert to the editable resize."}
+          </p>
         )}
       {asyncState.status === "error" && asyncState.event.type === "deleteCitation" && (
         <p role="alert">Citation delete failed: {asyncState.error}. Retry or revert to keep it.</p>

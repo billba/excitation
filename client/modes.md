@@ -100,6 +100,8 @@ If the citation is unreviewed, the user can accept or reject the citation. Hover
 
 User-added citations show Delete instead of Reject when unreviewed, including after approval is undone. Hovering over Delete hides the outline and resize handles until the pointer moves away, just as for a pending citation.
 
+If an accepted resize is unreviewed and the citation differs from its session baseline, Revert replaces Reject (or Delete for user-added citations). Revert saves the baseline bounds and excerpt and leaves the citation unreviewed; Reject or Delete then returns. The baseline is the citation as loaded in this session, or as first saved for a newly added citation. Reloading establishes a new baseline. A failed revert leaves the saved citation unchanged and offers retry or cancellation.
+
 ###### Resize citation modes
 
 These modes apply only to existing saved, unreviewed, single-page citations, not to an unsaved Pending Citation.

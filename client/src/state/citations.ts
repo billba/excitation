@@ -1,9 +1,25 @@
 import {
   Citation,
+  CitationBaseline,
   CitationHighlight,
   Review,
 } from "../Types";
+import { boundsAreEqual } from "../DocumentIntelligence";
 import { sortBy } from "../Utility";
+
+export function citationBaseline(citation: Citation): CitationBaseline | undefined {
+  if (!citation.bounds) return undefined;
+  return {
+    excerpt: citation.excerpt,
+    bounds: citation.bounds.map(bound => ({ ...bound, polygon: [...bound.polygon] })),
+  };
+}
+
+export function isCitationModified(citation: Citation) {
+  const { baseline } = citation;
+  return !!baseline && (!boundsAreEqual(citation.bounds, baseline.bounds) ||
+    citation.excerpt !== baseline.excerpt);
+}
 
 const sortCitationHighlight = sortBy(
   (a: CitationHighlight) => a.pageNumber * 1000

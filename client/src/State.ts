@@ -18,6 +18,7 @@ import {
 import { isResizeMode } from "./StateUtils";
 import { loadFormData } from "./DocumentIntelligence";
 import {
+  citationBaseline,
   citationHighlightsFor,
   findNextUnreviewedCitation,
 } from "./state/citations";
@@ -167,12 +168,20 @@ export function appReducer(prevState: State, action: Action): State {
                 error: "Invalid question index",
               };
             } else {
+              const questions = form.questions.map(question => ({
+                ...question,
+                citations: question.citations.map(citation => ({
+                  ...citation,
+                  baseline: citationBaseline(citation),
+                })),
+              }));
               newState = {
                 ...form,
+                questions,
                 formStatus: FormStatus.Loaded,
                 ux: initialUXState(
                   questionIndex,
-                  form.questions[questionIndex]
+                  questions[questionIndex]
                 ),
                 asyncState: { status: "idle" },
                 viewer: { width: 1024, height: 768 },
@@ -230,6 +239,7 @@ export function appReducer(prevState: State, action: Action): State {
                 case "stopResizeDrag":
                 case "completeResize":
                 case "cancelResize":
+                case "revertSavedResize":
                 case "errorUpdateBounds":
                   handleResizeAction(state, action, prevState);
                   break;
