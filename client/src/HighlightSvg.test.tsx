@@ -1,6 +1,9 @@
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 import { HighlightSvg } from "./HighlightSvg";
+import { getSelectionDetails } from "./DocumentIntelligence";
+import { createPerPageRegions, type DocIntResponse } from "./di";
+import pressRelease from "../public/files/PressReleaseFY24Q3.pdf.json";
 
 const rectangle = (left: number, top: number, right: number, bottom: number) =>
   [left, top, right, top, right, bottom, left, bottom];
@@ -48,6 +51,36 @@ describe("HighlightSvg", () => {
     bounds(outlines[0]).forEach((value, index) =>
       expect(value).toBeCloseTo([70, 70, 218, 146][index])
     );
+  });
+
+  it("joins adjacent selected lines for either endpoint in the earnings list", () => {
+    const di = structuredClone(pressRelease) as DocIntResponse;
+    createPerPageRegions(di);
+    const words = di.analyzeResult.pages[0].words;
+    const start = words.findIndex(word => word.content === "Revenue");
+    const share = words.findIndex((word, index) => index > start && word.content === "share");
+    const point = (index: number) => ({
+      x: (words[index].polygon[0] + words[index].polygon[4]) / 2,
+      y: (words[index].polygon[1] + words[index].polygon[5]) / 2,
+    });
+
+    for (const end of [share, share + 1]) {
+      const selection = getSelectionDetails(di, 1, point(start), point(end));
+      expect(selection.excerpt.endsWith(words[end].content)).toBe(true);
+      expect(paths(selection.bounds.map(bound => bound.polygon)).outlines).toHaveLength(1);
+    }
+    const quote = words.findIndex((word, index) => index > share && word.content === "orchestrating");
+    const extended = getSelectionDetails(di, 1, point(start), point(quote));
+    expect(paths(extended.bounds.map(bound => bound.polygon)).outlines).toHaveLength(2);
+  });
+
+  it("joins nearby overlapping lines without joining distant or side-by-side selections", () => {
+    const first = rectangle(1, 1, 3, 1.16);
+    const joined = paths([first, rectangle(1, 1.22, 2, 1.38)]);
+    expect(joined.outlines).toHaveLength(1);
+    expect(joined.areas).toHaveLength(2);
+    expect(paths([first, rectangle(1, 1.3, 2, 1.46)]).outlines).toHaveLength(2);
+    expect(paths([first, rectangle(4, 1.22, 5, 1.38)]).outlines).toHaveLength(2);
   });
 
   it("keeps well-separated outlines separate and handles no polygons", () => {

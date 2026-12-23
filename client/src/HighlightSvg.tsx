@@ -67,20 +67,29 @@ export const HighlightSvg = ({ polygons, className }: HighlightSvgProps) => {
     ].join(" ");
   };
   const pathsForPadding = (padding: number) => {
-    const rectangles: [number, number][][][] = polygons.map((poly) => {
-      const x1 = poly[0] - padding;
-      const y1 = poly[1] - padding;
-      const x2 = poly[4] + padding;
-      const y2 = poly[5] + padding;
-      return [
-        [
-          [x1, y1],
-          [x2, y1],
-          [x2, y2],
-          [x1, y2],
-        ],
-      ];
-    });
+    const edges = polygons.map(poly => ({
+      left: poly[0] - padding,
+      top: poly[1] - padding,
+      right: poly[4] + padding,
+      bottom: poly[5] + padding,
+    }));
+    if (padding > 0) {
+      // Bridge small inter-line gaps in the outline without changing hit areas.
+      polygons.forEach((upper, upperIndex) => {
+        polygons.forEach((lower, lowerIndex) => {
+          const gap = lower[1] - upper[5];
+          const maxGap = Math.min(upper[5] - upper[1], lower[5] - lower[1]) / 2;
+          if (gap <= 2 * padding || gap > maxGap ||
+            upper[0] >= lower[4] || lower[0] >= upper[4]) return;
+          const middle = (upper[5] + lower[1]) / 2;
+          edges[upperIndex].bottom = Math.max(edges[upperIndex].bottom, middle + padding);
+          edges[lowerIndex].top = Math.min(edges[lowerIndex].top, middle - padding);
+        });
+      });
+    }
+    const rectangles: [number, number][][][] = edges.map(({ left, top, right, bottom }) => [[
+      [left, top], [right, top], [right, bottom], [left, bottom],
+    ]]);
     return polygonClipping.union(rectangles).flatMap((polygon) =>
       polygon.map((ring) =>
         padding === 0

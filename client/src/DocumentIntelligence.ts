@@ -8,6 +8,7 @@ import {
   toPolygon4,
   type Bounds,
   type DocIntResponse,
+  type Page,
   type Point,
 } from "./di";
 import { canResizeCitation } from "./StateUtils";
@@ -102,24 +103,96 @@ export async function loadFormData(formId: number) {
   return { form, docs };
 }
 
+function wordCenter(polygon: number[]): Point {
+  return {
+    x: (polygon[0] + polygon[2] + polygon[4] + polygon[6]) / 4,
+    y: (polygon[1] + polygon[3] + polygon[5] + polygon[7]) / 4,
+  };
+}
+
+function wordsInBounds(page: Page, pageNumber: number, bounds: Bounds[]): number[] {
+  const polygons = bounds
+    .filter(bound => bound.pageNumber === pageNumber)
+    .map(bound => toPolygon4(bound.polygon));
+  return page.words.flatMap((word, index) =>
+    polygons.some(polygon => comparePointToPolygon(wordCenter(word.polygon), polygon) === 0)
+      ? [index] : []);
+}
+
+function wordHasRegion(page: Page, index: number): boolean {
+  return !!page.regions?.some(region => index >= region.wordIndices[0] && index <= region.wordIndices[1]);
+}
+
+function hasSufficientBaselineOverlap(baselineWords: number[], includesWord: (index: number) => boolean): boolean {
+  return baselineWords.some(includesWord);
+}
+
+export function resizeRetainsBaseline(
+  di: DocIntResponse,
+  pageNumber: number,
+  baselineBounds: Bounds[],
+  selectedBounds: Bounds[]
+): boolean {
+  const page = di.analyzeResult.pages[pageNumber - 1];
+  if (!page) return false;
+  const selectedWords = new Set(wordsInBounds(page, pageNumber, selectedBounds));
+  return hasSufficientBaselineOverlap(wordsInBounds(page, pageNumber, baselineBounds), index => selectedWords.has(index));
+}
+
+export function constrainResizePointer(
+  di: DocIntResponse,
+  pageNumber: number,
+  baselineBounds: Bounds[],
+  anchor: Point,
+  pointer: Point
+): Point | undefined {
+  const page = di.analyzeResult.pages[pageNumber - 1];
+  if (!page || ![anchor.x, anchor.y, pointer.x, pointer.y].every(Number.isFinite)) {
+    console.warn("Cannot constrain resize: unresolved selection endpoint");
+    return;
+  }
+  const baselineWords = wordsInBounds(page, pageNumber, baselineBounds);
+  const anchorIndex = findClosestWordIndex(page, anchor);
+  const pointerIndex = findClosestWordIndex(page, pointer);
+  if (!baselineWords.length || anchorIndex === null || pointerIndex === null) {
+    console.warn("Cannot constrain resize: baseline contains no document words");
+    return;
+  }
+  if (!wordHasRegion(page, anchorIndex) || !wordHasRegion(page, pointerIndex)) {
+    console.warn("Cannot resize: selection endpoint has no text region");
+    return;
+  }
+
+  const retainsBaseline = (endIndex: number) => hasSufficientBaselineOverlap(
+    baselineWords,
+    index => index >= Math.min(anchorIndex, endIndex) && index <= Math.max(anchorIndex, endIndex)
+  );
+  if (retainsBaseline(pointerIndex)) return pointer;
+
+  for (let distance = 1; distance < page.words.length; distance++) {
+    for (const index of [pointerIndex - distance, pointerIndex + distance]) {
+      if (index >= 0 && index < page.words.length && wordHasRegion(page, index) && retainsBaseline(index)) {
+        return wordCenter(page.words[index].polygon);
+      }
+    }
+  }
+  console.warn("Cannot constrain resize: no valid baseline selection");
+}
+
 export function resizeCitationEndpoints(
   di: DocIntResponse,
   pageNumber: number,
   bounds: Bounds[]
 ) {
   const page = di.analyzeResult.pages[pageNumber - 1];
-  const polygons = bounds.map(bound => toPolygon4(bound.polygon));
-  const points = page?.words?.map(({ polygon }) => ({
-    x: (polygon[0] + polygon[2] + polygon[4] + polygon[6]) / 4,
-    y: (polygon[1] + polygon[3] + polygon[5] + polygon[7]) / 4,
-  })).filter(point => polygons.some(polygon => comparePointToPolygon(point, polygon) === 0));
-  if (!points?.length) {
+  const indices = page ? wordsInBounds(page, pageNumber, bounds) : [];
+  if (!page || !indices.length) {
     console.warn("Cannot resize: citation bounds contain no text");
     return;
   }
   return {
-    start: points[0],
-    end: points[points.length - 1],
+    start: wordCenter(page.words[indices[0]].polygon),
+    end: wordCenter(page.words[indices[indices.length - 1]].polygon),
   };
 }
 
@@ -152,8 +225,7 @@ export function resizeCitationSummary(
     return;
   }
   const endpoints = [findClosestWordIndex(page, start), findClosestWordIndex(page, end)];
-  if (endpoints.some(index => index === null ||
-    !page.regions?.some(region => index >= region.wordIndices[0] && index <= region.wordIndices[1]))) {
+  if (endpoints.some(index => index === null || !wordHasRegion(page, index))) {
     console.warn("Cannot resize: selection endpoint has no text region");
     return;
   }

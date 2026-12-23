@@ -397,6 +397,95 @@ describe("pending citations", () => {
       });
 
       it.each([
+        {
+          expand: ResizeHandle.End, expanded: [3.4, 2.25], shrink: ResizeHandle.Start,
+          outside: [3.4, 2.25], boundary: "Delta Echo Foxtrot",
+          inside: [3.4, 1.25], recovered: "Charlie Delta Echo Foxtrot",
+        },
+        {
+          expand: ResizeHandle.Start, expanded: [1.4, 1.25], shrink: ResizeHandle.End,
+          outside: [1.4, 1.25], boundary: "Alpha Bravo",
+          inside: [3.4, 1.25], recovered: "Alpha Bravo Charlie",
+        },
+      ])("clamps $shrink at a baseline word across saved resizes", ({
+        expand, expanded, shrink, outside, boundary, inside, recovered,
+      }) => {
+        send({ type: "selectResizeHandle", handle: expand });
+        move(expanded[0], expanded[1]);
+        send({ type: "stopResizeDrag" });
+        send({ type: "completeResize" });
+        finishSave();
+        unapprove();
+
+        send({ type: "selectResizeHandle", handle: shrink });
+        move(outside[0], outside[1]);
+        expect(loaded().ux).toMatchObject({ selectedExcerpt: boundary });
+        move(inside[0], inside[1]);
+        expect(loaded().ux).toMatchObject({ selectedExcerpt: recovered });
+        move(outside[0], outside[1]);
+        send({ type: "stopResizeDrag" });
+        send({ type: "completeResize" });
+        finishSave();
+        unapprove();
+        send({ type: "selectResizeHandle", handle: shrink });
+        move(outside[0], outside[1]);
+        expect(loaded().ux).toMatchObject({ selectedExcerpt: boundary });
+      });
+
+      it("uses document positions rather than matching word text", () => {
+        const repeated = structuredClone(fixture);
+        repeated.di.analyzeResult.pages[0].words[5].content = "Bravo";
+        load(original, repeated);
+        send({ type: "selectResizeHandle", handle: ResizeHandle.End });
+        move(3.4, 2.25);
+        send({ type: "stopResizeDrag" });
+        send({ type: "selectResizeHandle", handle: ResizeHandle.Start });
+        move(3.4, 2.25);
+        expect(loaded().ux).toMatchObject({ selectedExcerpt: "Delta Echo Bravo" });
+      });
+
+      it("does not approve a proposal that omits the session baseline", () => {
+        pending();
+        const state = loaded();
+        if (state.ux.mode !== ApplicationMode.ResizePending) throw new Error("Missing resize draft");
+        const invalid = {
+          ...state,
+          ux: {
+            ...state.ux,
+            currentBounds: [{ pageNumber: 1, polygon: rect(3, 2, 3.8, 2.5) }],
+            selectedExcerpt: "Foxtrot",
+          },
+        };
+        const result = appReducer(invalid, { type: "completeResize" });
+        if (result.formStatus !== FormStatus.Loaded) throw new Error("Form not loaded");
+        expect(result.asyncState.status).toBe("idle");
+      });
+
+      it("does not constrain a citation added in this session", () => {
+        send({
+          type: "setSelectionStart",
+          start: { x: 2.4, y: 1.25 }, end: { x: 3.4, y: 1.25 },
+        });
+        send({ type: "endSelection" });
+        send({ type: "confirmSelection" });
+        finishSave();
+        const added = loaded().questions[0].citations[1];
+        send({ type: "reviewCitation", citationId: added.citationId, review: Review.Unreviewed });
+        finishSave();
+        send({ type: "selectResizeHandle", handle: ResizeHandle.End });
+        move(3.4, 2.25);
+        send({ type: "stopResizeDrag" });
+        send({ type: "selectResizeHandle", handle: ResizeHandle.Start });
+        move(3.4, 2.25);
+        expect(loaded().ux).toMatchObject({ selectedExcerpt: "Foxtrot" });
+        send({ type: "stopResizeDrag" });
+        send({ type: "completeResize" });
+        expect(loaded().asyncState).toMatchObject({
+          status: "pending", event: { type: "updateBounds", excerpt: "Foxtrot" },
+        });
+      });
+
+      it.each([
         { handle: ResizeHandle.Start, pointer: { x: 5.4, y: 1.25 }, excerpt: "Bravo Charlie Delta Echo Foxtrot" },
         { handle: ResizeHandle.End, pointer: { x: 1.4, y: 3.25 }, excerpt: "Alpha Bravo Charlie Delta Echo" },
       ])("keeps the opposite word fixed for multiline bounds when dragging $handle", ({ handle, pointer, excerpt }) => {
@@ -735,6 +824,9 @@ describe("pending citations", () => {
           typeof element.type === "function" && element.type.name === "Reject")).toBeDefined();
         expect(findElement(overlay(), element =>
           typeof element.type === "function" && element.type.name === "RevertResize")).toBeUndefined();
+        send({ type: "selectResizeHandle", handle: ResizeHandle.Start });
+        move(2.4, 2.25);
+        expect(loaded().ux).toMatchObject({ selectedExcerpt: "Echo" });
       });
 
       it("retains a failed draft with a resize alert, retries the same event, and supports two-stage revert", () => {

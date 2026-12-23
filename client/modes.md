@@ -108,6 +108,8 @@ These modes apply only to existing saved, unreviewed, single-page citations, not
 
 **Resizing Citation** is the active drag of either endpoint handle. Only the proposed bounds are outlined, and controls are hidden during the drag. The opposite endpoint stays fixed for each drag, and selection snaps to words on the cited page. Anchors use the first and last covered words in reading order, not bounding-box corners, so multiline citations retain the opposite endpoint.
 
+For a loaded citation, the selection must retain at least one document word covered by its session baseline. Dragging beyond that limit stops at the nearest valid word, even across multiple accepted resizes. The word is identified by its position in the document, not by matching excerpt text. Reloading establishes a new baseline. Citations added during the current session have no such restriction.
+
 **Resize Pending** is the separate mode entered when a changed drag is released. It shows the proposed outline and an accept (checkmark) button. A loaded citation also shows Revert; hovering over it previews the session baseline and hides the resize handles. A user-added citation shows Delete instead. Dragging either handle again returns to Resizing Citation. Releasing at the original word selection returns to [citation viewing mode](#a-citation-is-being-viewed), preserving the original excerpt even if it was manually edited.
 
 Hovering over the enabled Accept button previews the proposed outline in approved green and hides the resize handles. Moving away restores the unreviewed outline without saving the proposal.
