@@ -100,13 +100,17 @@ If the citation is unreviewed, the user can accept or reject the citation. Hover
 
 User-added citations show Delete instead of Reject when unreviewed, including after approval is undone. Hovering over Delete hides the outline and resize handles until the pointer moves away, just as for a pending citation.
 
+If an accepted resize of a loaded citation is unreviewed and differs from its session baseline, Revert replaces Reject. Revert saves the baseline bounds and excerpt and leaves the citation unreviewed; Reject then returns. The baseline is the citation as loaded in this session; reloading establishes a new baseline. User-added citations have no baseline and retain Delete after resizing. A failed revert leaves the saved citation unchanged and offers retry or cancellation.
+
 ###### Resize citation modes
 
 These modes apply only to existing saved, unreviewed, single-page citations, not to an unsaved Pending Citation.
 
-**Resizing Citation** is the active drag of either endpoint handle. Only the proposed bounds are outlined, and approve/revert controls are hidden during the drag. The opposite endpoint stays fixed for each drag, and selection snaps to words on the cited page. Anchors use the first and last covered words in reading order, not bounding-box corners, so multiline citations retain the opposite endpoint.
+**Resizing Citation** is the active drag of either endpoint handle. Only the proposed bounds are outlined, and controls are hidden during the drag. The opposite endpoint stays fixed for each drag, and selection snaps to words on the cited page. Anchors use the first and last covered words in reading order, not bounding-box corners, so multiline citations retain the opposite endpoint.
 
-**Resize Pending** is the separate mode entered when a changed drag is released. It shows the proposed outline, an accept (checkmark) button, and a revert button. Hovering over revert temporarily shows the original outline instead and hides the resize handles. Dragging either handle again returns to Resizing Citation while retaining the original snapshot. Releasing at the original word selection returns to [citation viewing mode](#a-citation-is-being-viewed), preserving the original excerpt even if it was manually edited.
+For a loaded citation, the selection must retain at least one document word covered by its session baseline. Dragging beyond that limit stops at the nearest valid word, even across multiple accepted resizes. The word is identified by its position in the document, not by matching excerpt text. Reloading establishes a new baseline. Citations added during the current session have no such restriction.
+
+**Resize Pending** is the separate mode entered when a changed drag is released. It shows the proposed outline and an accept (checkmark) button. A loaded citation also shows Revert; hovering over it previews the session baseline and hides the resize handles. A user-added citation shows Delete instead. Dragging either handle again returns to Resizing Citation. Releasing at the original word selection returns to [citation viewing mode](#a-citation-is-being-viewed), preserving the original excerpt even if it was manually edited.
 
 Hovering over the enabled Accept button previews the proposed outline in approved green and hides the resize handles. Moving away restores the unreviewed outline without saving the proposal.
 
@@ -116,11 +120,12 @@ The user can:
 
 * continue to resize the citation by moving either resize handle. They can do this indefinitely.
 * approve the newly resized bounds, which saves the citation bounds, excerpt, and approved review status together and returns the user to [citation viewing mode](#a-citation-is-being-viewed) with the newly resized citation selected
-* revert the resize, which returns the user to [citation viewing mode](#a-citation-is-being-viewed) with the selected citation reverted to its original state
+* revert a loaded citation to its session baseline, saving it if necessary and leaving it unreviewed
+* delete a user-added citation, discarding the proposal and deleting the saved citation
 
-Revert, selecting outside the citation, choosing another citation/document/question, navigating to another page, or beginning a new citation discards the proposal without a request. Staying on the cited page or clicking inside the original/proposed citation does not discard it.
+Selecting outside the citation, choosing another citation/document/question, navigating to another page, or beginning a new citation discards the proposal without a request. Reverting a loaded citation also requires no request if the saved citation already matches its baseline. Staying on the cited page or clicking inside the original/proposed citation does not discard the proposal.
 
-Approval sends one combined update and blocks conflicting actions until it finishes. The saved citation changes only on success. A failure displays the server's reason and retains Resize Pending; Retry resends the same update, while the error Revert restores the editable proposal. The proposal's own Revert then discards it.
+Approval and baseline revert each send one combined update when needed; deletion sends a delete request. These operations block conflicting actions until they finish, and the saved citation changes only on success. A failure displays the server's reason and retains Resize Pending; Retry resends the same request, while the error Revert restores the editable proposal.
 
 ### Answer mode
 

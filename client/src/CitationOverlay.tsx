@@ -17,6 +17,7 @@ import { useAppStateValue } from "./State";
 import { LoadedState, Review, ApplicationMode, ResizeHandle } from "./Types";
 import { canResizeCitation, getCitation, isResizeMode } from "./StateUtils";
 import { HighlightSvg, multiple } from "./HighlightSvg";
+import { isCitationModified } from "./state/citations";
 
 interface CitationActionProps {
   ariaLabel?: string;
@@ -209,8 +210,8 @@ export const CitationOverlay = () => {
   const isSelecting = ux.mode === ApplicationMode.SelectingNewCitation;
   const isPending = ux.mode === ApplicationMode.PendingCitation;
   const isResizing = isResizeMode(ux);
-  const citation = ux.mode === ApplicationMode.ViewingCitation ? getCitation(state) : undefined;
-  if (ux.mode === ApplicationMode.ViewingCitation && !citation) {
+  const citation = ux.mode === ApplicationMode.ViewingCitation || isResizing ? getCitation(state) : undefined;
+  if ((ux.mode === ApplicationMode.ViewingCitation || isResizing) && !citation) {
     throw new Error(`Selected citation ${ux.citationId} not found`);
   }
   const review = citation?.review ?? Review.Unreviewed;
@@ -219,8 +220,8 @@ export const CitationOverlay = () => {
   const polygons = bounds
     ? bounds.filter(bound => bound.pageNumber === pageNumber).map(bound => bound.polygon)
     : citationHighlights.find(highlight => highlight.pageNumber === pageNumber)?.polygons ?? [];
-  const originals = isResizing
-    ? ux.originalBounds.filter(bound => bound.pageNumber === pageNumber).map(bound => bound.polygon)
+  const originals = isResizing && citation?.baseline
+    ? citation.baseline.bounds.filter(bound => bound.pageNumber === pageNumber).map(bound => bound.polygon)
     : [];
 
   if (polygons.length === 0) return null;
@@ -259,7 +260,7 @@ export const CitationOverlay = () => {
         .filter(Boolean).join(" ")}
       style={viewer}
     >
-      {isResizing && (
+      {isResizing && originals.length > 0 && (
         <HighlightSvg
           polygons={originals}
           className="highlight-svg resize-original-svg"
@@ -292,6 +293,8 @@ export const CitationOverlay = () => {
               />
               {isPending || citation?.userAdded ? (
                 <Delete onClick={dispatchUnlessAsyncing({ type: "deleteCitation" })} disabled={isAsyncing} />
+              ) : citation && isCitationModified(citation) ? (
+                <RevertResize onClick={dispatchUnlessAsyncing({ type: "revertSavedResize" })} disabled={isAsyncing} />
               ) : (
                 <Reject onClick={reviewCitation(Review.Rejected)} disabled={isAsyncing} />
               )}
@@ -314,10 +317,11 @@ export const CitationOverlay = () => {
             onClick={dispatchUnlessAsyncing({ type: "completeResize" })}
             disabled={isAsyncing}
           />
-          <RevertResize
-            onClick={dispatchUnlessAsyncing({ type: "cancelResize" })}
-            disabled={isAsyncing}
-          />
+          {citation?.userAdded ? (
+            <Delete onClick={dispatchUnlessAsyncing({ type: "deleteCitation" })} disabled={isAsyncing} />
+          ) : (
+            <RevertResize onClick={dispatchUnlessAsyncing({ type: "revertSavedResize" })} disabled={isAsyncing} />
+          )}
           <div /><div />
         </div>
       )}

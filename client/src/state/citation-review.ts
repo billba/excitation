@@ -1,10 +1,11 @@
 import { getCitation } from "../StateUtils";
 import {
   LoadedState,
-  type Review,
+  Review,
 } from "../Types";
 import { asyncHelpers, setAsync } from "./async";
 import { selectCitation } from "./navigation";
+import { isCitationModified } from "./citations";
 
 export type CitationReviewAction =
   | { type: "reviewCitation"; citationId: string; review: Review }
@@ -22,6 +23,10 @@ export function handleCitationReviewAction(
       console.assert(!isAsyncing);
       const { review, citationId } = action;
       const citation = getCitation(state, citationId)!;
+      if (review === Review.Rejected && (citation.userAdded || isCitationModified(citation))) {
+        console.warn("Cannot reject a user-added or modified citation");
+        return;
+      }
       citation.review = review;
       selectCitation(state, citationId);
       setAsync(state, prevState, {

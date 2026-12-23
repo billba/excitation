@@ -179,6 +179,12 @@ export interface Citation {
   citationId: string;
   bounds?: Bounds[];
   userAdded?: true;
+  baseline?: CitationBaseline;
+}
+
+export interface CitationBaseline {
+  excerpt: string;
+  bounds: Bounds[];
 }
 
 export interface Question {

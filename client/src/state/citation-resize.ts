@@ -12,10 +12,12 @@ import {
 } from "../StateUtils";
 import {
   boundsAreEqual,
+  constrainResizePointer,
   resizeCitationEndpoints,
   resizeCitationSummary,
+  resizeRetainsBaseline,
 } from "../DocumentIntelligence";
-import { citationHighlightsFor } from "./citations";
+import { citationHighlightsFor, isCitationModified } from "./citations";
 import { asyncHelpers, setAsync } from "./async";
 import { selectCitation } from "./navigation";
 
@@ -26,6 +28,7 @@ export type ResizeAction =
   | { type: "stopResizeDrag" }
   | { type: "completeResize" }
   | { type: "cancelResize" }
+  | { type: "revertSavedResize" }
   | { type: "errorUpdateBounds"; questionIndex: number; citationId: string };
 
 export function handleResizeAction(
@@ -62,6 +65,7 @@ export function handleResizeAction(
       if (
         isAsyncing ||
         !canResizeCitation(citation) ||
+        (!citation?.userAdded && !citation?.baseline) ||
         (state.ux.mode !== ApplicationMode.ViewingCitation &&
           !isResizeMode(state.ux))
       ) {
@@ -113,16 +117,32 @@ export function handleResizeAction(
         return;
       }
       const { documentId, pageNumber, anchor } = state.ux;
+      const citation = getCitation(state);
+      if (!citation || (!citation.userAdded && !citation.baseline)) {
+        console.warn("Cannot resize: loaded citation has no baseline");
+        return;
+      }
+      const di = getDocument(state, documentId).di;
+      const pointer = citation.userAdded
+        ? action.currentPointerPosition
+        : citation.baseline && constrainResizePointer(
+          di, pageNumber, citation.baseline.bounds, anchor, action.currentPointerPosition
+        );
+      if (!pointer) return;
       const proposal = resizeCitationSummary(
-        getDocument(state, documentId).di,
+        di,
         pageNumber,
         anchor,
-        action.currentPointerPosition
+        pointer
       );
-      if (proposal) {
-        state.ux.currentBounds = proposal.bounds;
-        state.ux.selectedExcerpt = proposal.excerpt;
+      if (!proposal) return;
+      if (!citation.userAdded && (!citation.baseline ||
+        !resizeRetainsBaseline(di, pageNumber, citation.baseline.bounds, proposal.bounds))) {
+        console.warn("Cannot resize: selection does not retain a baseline word");
+        return;
       }
+      state.ux.currentBounds = proposal.bounds;
+      state.ux.selectedExcerpt = proposal.excerpt;
       break;
     }
 
@@ -172,6 +192,12 @@ export function handleResizeAction(
         !selectedExcerpt.trim() ||
         !canResizeCitation({ ...citation, bounds: currentBounds }) ||
         currentBounds[0].pageNumber !== state.ux.originalBounds[0].pageNumber ||
+        (!citation.userAdded && (!citation.baseline || !resizeRetainsBaseline(
+          getDocument(state, state.ux.documentId).di,
+          state.ux.pageNumber,
+          citation.baseline.bounds,
+          currentBounds
+        ))) ||
         boundsAreEqual(currentBounds, state.ux.originalCanonicalBounds)
       ) {
         console.warn("Cannot approve an invalid or unchanged resize");
@@ -212,6 +238,44 @@ export function handleResizeAction(
         citationId: citation.citationId,
         citationHighlights: citationHighlightsFor(citation),
       };
+      break;
+    }
+
+    case "revertSavedResize": {
+      if ((state.ux.mode !== ApplicationMode.ViewingCitation &&
+        state.ux.mode !== ApplicationMode.ResizePending) || isAsyncing) {
+        console.warn("Cannot revert a saved resize without an idle selected citation");
+        return;
+      }
+      const citation = getCitation(state);
+      if (!citation?.baseline || citation.userAdded || citation.review !== Review.Unreviewed) {
+        console.warn("Cannot revert a reviewed citation or one without a baseline");
+        return;
+      }
+      if (!isCitationModified(citation)) {
+        if (state.ux.mode === ApplicationMode.ResizePending) {
+          selectCitation(state, citation.citationId);
+        } else {
+          console.warn("Cannot revert an unchanged citation");
+        }
+        break;
+      }
+      const { baseline } = citation;
+      setAsync(state, prevState, {
+        event: {
+          type: "updateBounds",
+          citationId: citation.citationId,
+          bounds: baseline.bounds,
+          excerpt: baseline.excerpt,
+          review: Review.Unreviewed,
+          creator: "client",
+        },
+        onError: {
+          type: "errorUpdateBounds",
+          questionIndex: state.ux.questionIndex,
+          citationId: citation.citationId,
+        },
+      });
       break;
     }
 

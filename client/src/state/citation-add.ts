@@ -162,8 +162,9 @@ export function handleSelectionAction(
       }
 
       if (action.type === "discardPendingCitation") break;
-      if (state.ux.mode !== ApplicationMode.ViewingCitation) {
-        console.warn("Can only delete citation when in ViewingCitation mode");
+      if (state.ux.mode !== ApplicationMode.ViewingCitation &&
+        state.ux.mode !== ApplicationMode.ResizePending) {
+        console.warn("Can only delete a selected citation or resize draft");
         return;
       }
 
@@ -188,7 +189,7 @@ export function handleSelectionAction(
     }
 
     case "errorDeleteCitation":
-      selectCitation(state, action.citationId);
+      if (!isResizeMode(state.ux)) selectCitation(state, action.citationId);
       break;
 
     case "cancelSelection": {
