@@ -676,11 +676,11 @@ body:has(.resize-dragging) * {
 }
 
 #start-resize {
-  transform: translate(-100%, -50%);
+  transform: translate(calc(-100% + 2px), calc(-100% + 2px));
 }
 
 #end-resize {
-  transform: translate(0, -50%);
+  transform: translate(-2px, -2px);
 }
 
 .resize-original-svg {
