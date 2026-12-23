@@ -56,4 +56,14 @@ describe("HighlightSvg", () => {
     expect(separated.outlines).toHaveLength(2);
     expect(paths([])).toEqual({ areas: [], outlines: [] });
   });
+
+  it("renders outline joins and line caps with rounded corners", () => {
+    const svg = HighlightSvg({ polygons: [rectangle(1, 1, 2, 2)] });
+    const [, outlines] = svg.props.children.props.children;
+    const outline = (outlines as ReactElement[])[0];
+
+    expect(outline.props.strokeLinejoin).toBe("round");
+    expect(outline.props.strokeLinecap).toBe("round");
+    expect(outline.props.d).toContain("Q ");
+  });
 });

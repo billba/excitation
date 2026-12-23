@@ -2,6 +2,7 @@ import polygonClipping from "polygon-clipping";
 
 export const multiple = 72;
 const outlinePadding = 2 / multiple;
+const cornerRadius = 3;
 
 interface HighlightSvgProps {
   polygons: number[][];
@@ -12,15 +13,58 @@ export const HighlightSvg = ({ polygons, className }: HighlightSvgProps) => {
   className = className || "highlight-svg";
 
   const ringToPath = (ring: number[][]) => {
-    return (
-      ring
-        .map(
-          (coords, i) =>
-            `${i === 0 ? "M" : "L"} ${coords[0] * multiple},${coords[1] * multiple
-            }`
-        )
-        .join(" ") + " Z"
-    );
+    const points = ring
+      .map(([x, y]) => [x * multiple, y * multiple])
+      .filter((point, i, all) => {
+        const previous = all[(i - 1 + all.length) % all.length];
+        return point[0] !== previous[0] || point[1] !== previous[1];
+      });
+    if (points.length > 1 &&
+      points[0][0] === points[points.length - 1][0] &&
+      points[0][1] === points[points.length - 1][1]) {
+      points.pop();
+    }
+    if (points.length < 3) return "";
+
+    const rounded = points.map((point, i) => {
+      const previous = points[(i - 1 + points.length) % points.length];
+      const next = points[(i + 1) % points.length];
+      const incoming = [point[0] - previous[0], point[1] - previous[1]];
+      const outgoing = [next[0] - point[0], next[1] - point[1]];
+      const incomingLength = Math.hypot(incoming[0], incoming[1]);
+      const outgoingLength = Math.hypot(outgoing[0], outgoing[1]);
+      if (incomingLength === 0 || outgoingLength === 0) {
+        return { before: point, after: point };
+      }
+      const cross = incoming[0] * outgoing[1] - incoming[1] * outgoing[0];
+      if (Math.abs(cross) < 0.0001) {
+        return { before: point, after: point };
+      }
+      const toPrevious = incomingLength;
+      const toNext = outgoingLength;
+      const radius = Math.min(cornerRadius, toPrevious / 2, toNext / 2);
+
+      const before = [
+        point[0] - (incoming[0] / toPrevious) * radius,
+        point[1] - (incoming[1] / toPrevious) * radius,
+      ];
+      const after = [
+        point[0] + (outgoing[0] / toNext) * radius,
+        point[1] + (outgoing[1] / toNext) * radius,
+      ];
+      return { before, after };
+    });
+
+    return [
+      `M ${rounded[0].before[0]},${rounded[0].before[1]}`,
+      ...points.flatMap((_, i) => {
+        return [
+          `Q ${points[i][0]},${points[i][1]} ${rounded[i].after[0]},${rounded[i].after[1]}`,
+          `L ${rounded[(i + 1) % points.length].before[0]},${rounded[(i + 1) % points.length].before[1]}`,
+        ];
+      }),
+      "Z",
+    ].join(" ");
   };
   const pathsForPadding = (padding: number) => {
     const rectangles: [number, number][][][] = polygons.map((poly) => {
@@ -62,6 +106,8 @@ export const HighlightSvg = ({ polygons, className }: HighlightSvgProps) => {
             d={d}
             className="citation-path-highlight"
             pointerEvents="none"
+            strokeLinejoin="round"
+            strokeLinecap="round"
           />
         ))}
       </g>
