@@ -172,6 +172,7 @@ export function appReducer(prevState: State, action: Action): State {
                 ...question,
                 citations: question.citations.map(citation => ({
                   ...citation,
+                  userAdded: undefined,
                   baseline: citationBaseline(citation),
                 })),
               }));

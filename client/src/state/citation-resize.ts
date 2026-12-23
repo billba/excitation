@@ -217,14 +217,23 @@ export function handleResizeAction(
     }
 
     case "revertSavedResize": {
-      if (state.ux.mode !== ApplicationMode.ViewingCitation || isAsyncing) {
+      if ((state.ux.mode !== ApplicationMode.ViewingCitation &&
+        state.ux.mode !== ApplicationMode.ResizePending) || isAsyncing) {
         console.warn("Cannot revert a saved resize without an idle selected citation");
         return;
       }
       const citation = getCitation(state);
-      if (!citation?.baseline || citation.review !== Review.Unreviewed || !isCitationModified(citation)) {
-        console.warn("Cannot revert an unchanged or reviewed citation");
+      if (!citation?.baseline || citation.userAdded || citation.review !== Review.Unreviewed) {
+        console.warn("Cannot revert a reviewed citation or one without a baseline");
         return;
+      }
+      if (!isCitationModified(citation)) {
+        if (state.ux.mode === ApplicationMode.ResizePending) {
+          selectCitation(state, citation.citationId);
+        } else {
+          console.warn("Cannot revert an unchanged citation");
+        }
+        break;
       }
       const { baseline } = citation;
       setAsync(state, prevState, {

@@ -23,8 +23,8 @@ export function handleCitationReviewAction(
       console.assert(!isAsyncing);
       const { review, citationId } = action;
       const citation = getCitation(state, citationId)!;
-      if (review === Review.Rejected && isCitationModified(citation)) {
-        console.warn("Cannot reject a modified citation before reverting it");
+      if (review === Review.Rejected && (citation.userAdded || isCitationModified(citation))) {
+        console.warn("Cannot reject a user-added or modified citation");
         return;
       }
       citation.review = review;
