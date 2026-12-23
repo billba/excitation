@@ -82,7 +82,15 @@ export const HighlightSvg = ({ polygons, className }: HighlightSvgProps) => {
       ];
     });
     return polygonClipping.union(rectangles).flatMap((polygon) =>
-      polygon.map(ringToPath)
+      polygon.map((ring) =>
+        padding === 0
+          ? ring
+              .map(([x, y], i) =>
+                `${i === 0 ? "M" : "L"} ${x * multiple},${y * multiple}`
+              )
+              .join(" ") + " Z"
+          : ringToPath(ring)
+      )
     );
   };
   const areaPaths = pathsForPadding(0);
