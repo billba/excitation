@@ -31,7 +31,7 @@ function requestSourceReveal(
   if (state.viewer.documentId !== documentId) {
     state.viewer.pdfPageCount = undefined;
     state.viewer.documentError = undefined;
-    state.viewer.pageGeometry = {};
+    state.viewer.pageGeometry = [];
     state.viewer.visiblePageRange = undefined;
   }
   state.viewer.documentId = documentId;

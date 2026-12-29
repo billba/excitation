@@ -201,7 +201,7 @@ export interface ViewerState {
   previewCitationId?: string;
   pdfPageCount?: number;
   documentError?: string;
-  pageGeometry: Record<number, ViewerPageGeometry>;
+  pageGeometry: ViewerPageGeometry[];
   activePage?: number;
   visiblePageRange?: {
     firstPage: number;

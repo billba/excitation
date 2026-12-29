@@ -211,7 +211,7 @@ export function appReducer(prevState: State, action: Action): State {
               const viewer: ViewerState = {
                 documentId: sourceTarget?.documentId,
                 activePage: sourceTarget?.pageNumber,
-                pageGeometry: {},
+                pageGeometry: [],
                 sourceReveal: sourceTarget
                   ? {
                       revision: 1,
@@ -273,21 +273,18 @@ export function appReducer(prevState: State, action: Action): State {
                     console.error("Cannot set PDF page metadata for the active document", action.documentId);
                     break;
                   }
-                  const pageGeometry = action.pages.reduce<Record<number, ViewerPageGeometry>>(
-                    (pages, page) => {
-                      if (
-                        !Number.isInteger(page.pageNumber) ||
-                        page.pageNumber < 1 ||
-                        page.pageNumber > action.pageCount
-                      ) {
-                        console.error("Ignoring invalid PDF page geometry", page);
-                        return pages;
-                      }
-                      pages[page.pageNumber] = page;
-                      return pages;
-                    },
-                    {}
-                  );
+                  const pageGeometry = new Array<ViewerPageGeometry>(action.pageCount);
+                  for (const page of action.pages) {
+                    if (
+                      !Number.isInteger(page.pageNumber) ||
+                      page.pageNumber < 1 ||
+                      page.pageNumber > action.pageCount
+                    ) {
+                      console.error("Ignoring invalid PDF page geometry", page);
+                      continue;
+                    }
+                    pageGeometry[page.pageNumber - 1] = page;
+                  }
                   const countMismatch =
                     action.pageCount !== getDocument(state, action.documentId).pages;
                   const reveal = state.viewer.sourceReveal;

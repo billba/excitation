@@ -116,12 +116,12 @@ export function Viewer() {
     >(
       document.di.analyzeResult.pages.map((page) => [page.pageNumber, page])
     );
-    const pageGeometry: Record<number, ViewerPageGeometry> =
-      viewerState.documentId === documentId ? viewerState.pageGeometry : {};
+    const pageGeometry: ViewerPageGeometry[] =
+      viewerState.documentId === documentId ? viewerState.pageGeometry : [];
 
     for (let page = 1; page <= pageCount; page += 1) {
       const analysisPage = analysisPages.get(page);
-      const measuredPage = pageGeometry[page];
+      const measuredPage = pageGeometry[page - 1];
       const validMeasuredPage =
         measuredPage &&
         measuredPage.width > 0 &&
