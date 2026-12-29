@@ -81,6 +81,9 @@ h1 {
 }
 
 #navbar {
+  position: sticky;
+  top: 0;
+  z-index: 2000;
   padding: 5px 0;
   width: 100%;
   background-color: var(--color-doc-active);
@@ -433,6 +436,52 @@ h1 {
   position: relative;
 }
 
+.viewer-page-slot {
+  position: relative;
+  margin: 0 auto 16px;
+  background-color: white;
+  box-shadow: 0 1px 4px #0004;
+}
+
+.viewer-page,
+.viewer-page-placeholder {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.viewer-page canvas {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.viewer-page-placeholder {
+  background-color: white;
+}
+
+.viewer-status,
+.viewer-page-status {
+  padding: 8px 12px;
+  background-color: var(--color-page-active);
+  color: var(--color-text-page-active);
+}
+
+.viewer-status-warning,
+.viewer-page-status {
+  color: #805b00;
+}
+
+.viewer-status-error {
+  color: #a4262c;
+}
+
+.viewer-page-status {
+  position: absolute;
+  inset: 0 auto auto 0;
+  z-index: 1001;
+}
+
 .viewer-citations {
   top: 0;
   left: 0;
@@ -451,6 +500,24 @@ h1 {
   }
 }
 
+.viewer-citation-layer {
+  z-index: 1000;
+}
+
+.viewer-citation-unselected {
+  z-index: 900;
+
+  .highlight-svg.outline-only .citation-area-highlight {
+    pointer-events: auto;
+    cursor: pointer;
+  }
+}
+
+/* Let the pointer reach outlines that the selected citation covers. */
+.viewer-citation-layer:not(.viewer-citation-unselected) .highlight-svg .citation-area-highlight {
+  pointer-events: none;
+}
+
 .highlight-svg {
   position: absolute;
   top: 0;
@@ -467,6 +534,10 @@ h1 {
     fill: var(--citation-color);
     fill-opacity: 0.01;
     stroke: none;
+  }
+
+  &.outline-only .citation-area-highlight {
+    pointer-events: none;
   }
 
   /* The visible outline stroke */
@@ -669,10 +740,6 @@ h1 {
 body:has(.resize-dragging),
 body:has(.resize-dragging) * {
   cursor: nwse-resize !important;
-}
-
-#pending-citation-highlight {
-  position: absolute;
 }
 
 #start-resize {

@@ -21,7 +21,7 @@ const loadedState: LoadedState = {
   questions: [{ questionId: 1, text: "Question", citations: [] }],
   ux: { mode: ApplicationMode.Idle, questionIndex: 0 },
   asyncState: { status: "idle" },
-  viewer: { width: 1024, height: 768 },
+  viewer: { pageGeometry: {} },
   docs: [],
 };
 

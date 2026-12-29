@@ -11,10 +11,16 @@ import {
 import type { Point } from "../di";
 import { createCitationId } from "../Utility";
 import { asyncHelpers, setAsync } from "./async";
-import { selectCitation } from "./navigation";
+import { requestControlsReveal, selectCitation } from "./navigation";
 
 export type SelectionAction =
-  | { type: "setSelectionStart"; start: Point; end: Point }
+  | {
+      type: "setSelectionStart";
+      documentId: number;
+      pageNumber: number;
+      start: Point;
+      end: Point;
+    }
   | { type: "setSelectionEnd"; end: Point }
   | { type: "endSelection" }
   | { type: "confirmSelection" }
@@ -33,26 +39,36 @@ export function handleSelectionAction(
 
   switch (action.type) {
     case "setSelectionStart": {
-      if (!hasDocumentContext(state.ux)) {
+      if (
+        !hasDocumentContext(state.ux) ||
+        state.ux.documentId !== action.documentId ||
+        !Number.isInteger(action.pageNumber) ||
+        action.pageNumber < 1 ||
+        !getDocument(state, action.documentId).di.analyzeResult.pages.some(
+          page => page.pageNumber === action.pageNumber
+        )
+      ) {
         console.error(
-          "Cannot enter SelectingNewCitationMode without document context"
+          "Cannot enter SelectingNewCitationMode without a valid page context",
+          action.documentId,
+          action.pageNumber
         );
         return;
       }
 
-      const { documentId, pageNumber } = state.ux;
+      const { documentId, questionIndex, largeAnswerPanel } = state.ux;
       const summary = getSelectionDetails(
         getDocument(state, documentId).di,
-        pageNumber,
+        action.pageNumber,
         action.start,
         action.end
       );
       state.ux = {
         mode: ApplicationMode.SelectingNewCitation,
-        questionIndex: state.ux.questionIndex,
-        largeAnswerPanel: state.ux.largeAnswerPanel,
+        questionIndex,
+        largeAnswerPanel,
         documentId,
-        pageNumber,
+        pageNumber: action.pageNumber,
         excerpt: summary.excerpt,
         bounds: summary.bounds,
         start: action.start,
@@ -106,6 +122,7 @@ export function handleSelectionAction(
         excerpt,
         bounds,
       };
+      requestControlsReveal(state, state.ux.documentId, bounds[0].pageNumber, "pending");
       break;
     }
 

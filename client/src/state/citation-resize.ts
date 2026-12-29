@@ -19,7 +19,7 @@ import {
 } from "../DocumentIntelligence";
 import { citationHighlightsFor, isCitationModified } from "./citations";
 import { asyncHelpers, setAsync } from "./async";
-import { selectCitation } from "./navigation";
+import { requestControlsReveal, selectCitation } from "./navigation";
 
 export type ResizeAction =
   | { type: "enterResizingCitationMode"; handle?: ResizeHandle }
@@ -175,6 +175,12 @@ export function handleResizeAction(
           currentBounds: state.ux.currentBounds,
           selectedExcerpt: state.ux.selectedExcerpt,
         };
+        requestControlsReveal(
+          state,
+          state.ux.documentId,
+          state.ux.currentBounds[0].pageNumber,
+          state.ux.citationId
+        );
       }
       break;
     }

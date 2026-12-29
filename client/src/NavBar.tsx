@@ -8,7 +8,7 @@ import { LoadedState,  } from "./Types";
 import { hasCitationContext, getDocumentId, getPageNumber } from "./StateUtils";
 
 export const NavBar = () => {  
-  const { ux } = useAppStateValue() as LoadedState;
+  const { ux, viewer } = useAppStateValue() as LoadedState;
   const docFromId = useDocFromId();
 
   const { isError } = useAsyncHelper();
@@ -23,9 +23,17 @@ export const NavBar = () => {
     </div>
   );
 
-  const pageNumber = getPageNumber(ux)!;
+  const pageNumber = viewer.documentId === documentId
+    ? viewer.activePage ?? getPageNumber(ux)!
+    : getPageNumber(ux)!;
 
-  const { pages } = docFromId[documentId];
+  const pages = viewer.documentId === documentId && viewer.pdfPageCount
+    ? viewer.pdfPageCount
+    : docFromId[documentId].pages;
+  const pageCountMismatch =
+    viewer.documentId === documentId &&
+    viewer.pdfPageCount !== undefined &&
+    viewer.pdfPageCount !== docFromId[documentId].pages;
 
   const citationHighlights = hasCitationContext(ux) ? ux.citationHighlights : [];
   
@@ -37,8 +45,8 @@ export const NavBar = () => {
   
   const citationOnThisPage = pageNumbers.includes(pageNumber) 
   
-  const citationPrev = enablePrev && citationOnThisPage && pageNumbers.includes(pageNumber - 1) || undefined;
-  const citationNext = enableNext && citationOnThisPage && pageNumbers.includes(pageNumber + 1) || undefined;
+  const citationPrev = !pageCountMismatch && enablePrev && citationOnThisPage && pageNumbers.includes(pageNumber - 1) || undefined;
+  const citationNext = !pageCountMismatch && enableNext && citationOnThisPage && pageNumbers.includes(pageNumber + 1) || undefined;
   
   return (
     <div id="navbar" className="unselectable">
@@ -46,7 +54,7 @@ export const NavBar = () => {
         <div className="navbar-column">
           <span
             className={citationPrev ? "visible" : "hidden"}
-            onClick={citationPrev && dispatchUnlessError({ type: "prevPage" })}
+            onClick={citationPrev && dispatchUnlessError({ type: "prevCitationPage" })}
           >
             Citation continues from previous page
           </span>
@@ -65,7 +73,7 @@ export const NavBar = () => {
         <div className="navbar-column">
           <span
             className={citationNext ? "visible" : "hidden"}
-            onClick={citationNext && dispatchUnlessError({ type: "nextPage" })}
+            onClick={citationNext && dispatchUnlessError({ type: "nextCitationPage" })}
           >
             Citation continues on next page
           </span>

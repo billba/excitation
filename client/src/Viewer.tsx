@@ -1,159 +1,762 @@
-import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { Document, Page } from "react-pdf";
-import { Point } from "./di";
-import { useDocFromId, useAppState } from "./State";
-import { useAsyncHelper } from "./Hooks";
-import { LoadedState, ApplicationMode } from "./Types";
-import { getDocumentId, getPageNumber, isResizeMode } from "./StateUtils";
+import type { PDFDocumentProxy } from "pdfjs-dist";
+import type { Point } from "./di";
 import { CitationOverlay } from "./CitationOverlay";
-import { multiple } from "./HighlightSvg";
+import { useAppState } from "./State";
+import { asyncHelpers } from "./state/async";
+import {
+  getDocument,
+  hasCitationContext,
+  hasDocumentContext,
+  isResizeMode,
+} from "./StateUtils";
+import {
+  activePageForViewport,
+  citationAtPoint,
+  citationVerticalBounds,
+  citationTransformForPage,
+  isValidCitationPolygon,
+  pageNumbersInRenderWindow,
+  pointOnPage,
+  scrollAdjustmentToReveal,
+  validCitationPolygonsForPage,
+  type CitationTransform,
+  type PdfPageGeometry,
+} from "./viewerGeometry";
+import {
+  ApplicationMode,
+  type LoadedState,
+  type ViewerPageGeometry,
+} from "./Types";
 
-// this type is defined deep in react-pdf and I can't figure out how to import it
-// so here I just define the parts I need
-interface PageCallback {
-  height: number;
+type PageLayout = {
   width: number;
-}
+  height: number;
+  transform: CitationTransform | string;
+};
 
-const currentPoint = (e: { clientX: number; clientY: number }, elem: HTMLDivElement) => {
-  const rect = elem.getBoundingClientRect();
+type SelectionStart = {
+  pageNumber: number;
+  point: Point;
+  // The citation that a click, as opposed to a drag, will choose.
+  citationId?: string;
+};
 
-  return {
-    x: (e.clientX - rect.left) / multiple,
-    y: (e.clientY - rect.top) / multiple,
-  } as Point;
+function pageNumberFromTarget(target: EventTarget | null): number | undefined {
+  const element = target as Element | null;
+  if (!element || typeof element.closest !== "function") return undefined;
+  const pageSlot = element.closest<HTMLElement>(".viewer-page-slot");
+  const pageNumber = Number(pageSlot?.dataset.pageNumber);
+  return Number.isInteger(pageNumber) && pageNumber > 0 ? pageNumber : undefined;
 }
 
 export function Viewer() {
-  const [state, dispatch] = useAppState();
-  const { ux } = state as LoadedState;
-  const documentId = getDocumentId(ux);
-  const pageNumber = getPageNumber(ux);
-  const docFromId = useDocFromId();
+  const [rawState, dispatch] = useAppState();
+  const state = rawState as LoadedState;
+  const viewerState = state.viewer;
+  const documentId = hasDocumentContext(state.ux)
+    ? state.ux.documentId
+    : undefined;
+  const uxPageNumber = hasDocumentContext(state.ux)
+    ? state.ux.pageNumber
+    : undefined;
+  const mode = state.ux.mode;
+  const document = documentId === undefined ? undefined : getDocument(state, documentId);
+  const pdfPageCount =
+    viewerState.documentId === documentId ? viewerState.pdfPageCount : undefined;
+  const pageCount = pdfPageCount ?? 0;
+  const documentError =
+    viewerState.documentId === documentId ? viewerState.documentError : undefined;
+  const countMismatch = document !== undefined &&
+    pdfPageCount !== undefined &&
+    document.pages !== pdfPageCount;
+  const sourceInteractionsEnabled =
+    document !== undefined &&
+    pdfPageCount !== undefined &&
+    !countMismatch &&
+    documentError === undefined;
+  const activePage =
+    viewerState.documentId === documentId
+      ? viewerState.activePage
+      : undefined;
+  const currentPage = activePage ?? uxPageNumber ?? 1;
+  const visiblePageRange =
+    viewerState.documentId === documentId
+      ? viewerState.visiblePageRange
+      : undefined;
+  const sourceReveal = viewerState.sourceReveal;
+  const asyncing = asyncHelpers(state.asyncState).isAsyncing;
   const viewerRef = useRef<HTMLDivElement>(null);
-  const [mouseDown, setMouseDown] = useState<Point>();
+  const selectionStartRef = useRef<SelectionStart | undefined>(undefined);
+  const lastViewportRef = useRef<{
+    documentId: number;
+    activePage: number;
+    firstVisiblePage: number;
+    lastVisiblePage: number;
+  }>();
+  const lastRevealRevisionRef = useRef<number>();
+  const pointerRef = useRef<{ x: number; y: number }>();
 
-  const mode = ux.mode;
-  const isPendingCitation = mode === ApplicationMode.PendingCitation;
-  const { isAsyncing } = useAsyncHelper();
-  const viewerElem = viewerRef.current;
-  const isReady = viewerElem !== null && documentId !== undefined;
+  const pageLayouts = useMemo(() => {
+    const layouts = new Map<number, PageLayout>();
+    if (!document || pageCount === 0) return layouts;
 
-  const handleMouseDown = useCallback((e: MouseEvent) => {
-    if (!isReady || ((isPendingCitation || isResizeMode(ux)) && isAsyncing)) return;
-    const point = currentPoint(e, viewerElem);
-    if (isResizeMode(ux)) {
-      if ([...ux.originalBounds, ...ux.currentBounds].some(({ pageNumber, polygon }) =>
-        pageNumber === ux.pageNumber && point.x >= polygon[0] && point.x <= polygon[4] &&
-        point.y >= polygon[1] && point.y <= polygon[5])) return;
+    const analysisPages = new Map<
+      number,
+      (typeof document.di.analyzeResult.pages)[number]
+    >(
+      document.di.analyzeResult.pages.map((page) => [page.pageNumber, page])
+    );
+    const pageGeometry: Record<number, ViewerPageGeometry> =
+      viewerState.documentId === documentId ? viewerState.pageGeometry : {};
+
+    for (let page = 1; page <= pageCount; page += 1) {
+      const analysisPage = analysisPages.get(page);
+      const measuredPage = pageGeometry[page];
+      const validMeasuredPage =
+        measuredPage &&
+        measuredPage.width > 0 &&
+        measuredPage.height > 0;
+      const fallbackScale = analysisPage?.unit === "pixel" ? 1 : 72;
+      const width = validMeasuredPage
+        ? measuredPage.width
+        : (analysisPage?.width ?? 612 / fallbackScale) * fallbackScale;
+      const height = validMeasuredPage
+        ? measuredPage.height
+        : (analysisPage?.height ?? 792 / fallbackScale) * fallbackScale;
+      const pdfPage: PdfPageGeometry | undefined = measuredPage
+        ? measuredPage
+        : undefined;
+      const transform = citationTransformForPage(
+        analysisPage,
+        pdfPage,
+        width,
+        height
+      );
+      layouts.set(page, { width, height, transform });
+    }
+    return layouts;
+  }, [
+    document,
+    documentId,
+    pageCount,
+    viewerState.documentId,
+    viewerState.pageGeometry,
+  ]);
+
+  const pagesToRender = useMemo(
+    () =>
+      new Set(
+        pageNumbersInRenderWindow(
+          visiblePageRange?.firstPage ?? currentPage,
+          visiblePageRange?.lastPage ?? currentPage,
+          pageCount
+        )
+      ),
+    [visiblePageRange, currentPage, pageCount]
+  );
+
+  const getPageBounds = useCallback((page: number): DOMRect | undefined => {
+    const pageSlot = viewerRef.current?.querySelector?.<HTMLElement>(
+      `.viewer-page-slot[data-page-number="${page}"]`
+    );
+    return pageSlot?.getBoundingClientRect() ??
+      viewerRef.current?.getBoundingClientRect();
+  }, []);
+
+  const getPagePoint = useCallback(
+    (
+      page: number,
+      clientX: number,
+      clientY: number,
+      clampToPage: boolean
+    ): Point | undefined => {
+      const layout = pageLayouts.get(page);
+      if (!layout || typeof layout.transform === "string") return undefined;
+      const bounds = getPageBounds(page);
+      if (!bounds) return undefined;
+      return pointOnPage(
+        clientX,
+        clientY,
+        bounds,
+        layout.transform,
+        clampToPage
+      );
+    },
+    [getPageBounds, pageLayouts]
+  );
+
+  const handleDocumentLoadSuccess = useCallback(
+    async (pdf: PDFDocumentProxy) => {
+      if (documentId === undefined) return;
+      if (!Number.isInteger(pdf.numPages) || pdf.numPages < 1) {
+        dispatch({
+          type: "setPdfLoadError",
+          documentId,
+          error: "The PDF does not contain any pages.",
+        });
+        return;
+      }
+
+      const pages: ViewerPageGeometry[] = await Promise.all(
+        Array.from({ length: pdf.numPages }, async (_, index) => {
+          const pageNumber = index + 1;
+          try {
+            const page = await pdf.getPage(pageNumber);
+            const viewport = page.getViewport({ scale: 1 });
+            return {
+              pageNumber,
+              width: viewport.width,
+              height: viewport.height,
+              rotation: page.rotate,
+            };
+          } catch (error) {
+            console.error(`Unable to determine geometry for PDF page ${pageNumber}.`, error);
+            return {
+              pageNumber,
+              width: 0,
+              height: 0,
+              rotation: 0,
+              error: `Unable to determine PDF page ${pageNumber} dimensions.`,
+            };
+          }
+        })
+      );
+      dispatch({
+        type: "setPdfPageMetadata",
+        documentId,
+        pageCount: pdf.numPages,
+        pages,
+      });
+    },
+    [dispatch, documentId]
+  );
+
+  const handleDocumentLoadError = useCallback(
+    (error: Error) => {
+      if (documentId === undefined) return;
+      dispatch({
+        type: "setPdfLoadError",
+        documentId,
+        error: error.message,
+      });
+    },
+    [dispatch, documentId]
+  );
+
+  useEffect(() => {
+    const viewport = viewerRef.current;
+    const scrollRoot = viewport?.parentElement;
+    if (
+      typeof window === "undefined" ||
+      !viewport ||
+      !scrollRoot ||
+      pageCount === 0 ||
+      documentId === undefined
+    ) {
+      return;
+    }
+
+    lastViewportRef.current = undefined;
+    let frame: number | undefined;
+    const updateViewport = () => {
+      if (frame !== undefined) window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(() => {
+        const rootBounds = scrollRoot.getBoundingClientRect();
+        const navbarHeight =
+          scrollRoot.querySelector<HTMLElement>("#navbar")?.getBoundingClientRect().height ?? 0;
+        const visibleTop = rootBounds.top + navbarHeight;
+        const visibleBottom = rootBounds.bottom;
+        const visibleLeft = rootBounds.left;
+        const visibleRight = visibleLeft + scrollRoot.clientWidth;
+        const slots = Array.from(
+          viewport.querySelectorAll<HTMLElement>(".viewer-page-slot")
+        );
+
+        let low = 0;
+        let high = slots.length;
+        while (low < high) {
+          const middle = Math.floor((low + high) / 2);
+          if (slots[middle].getBoundingClientRect().bottom <= visibleTop) {
+            low = middle + 1;
+          } else {
+            high = middle;
+          }
+        }
+
+        const visiblePages: Array<{ pageNumber: number; area: number }> = [];
+        for (let index = low; index < slots.length; index += 1) {
+          const slot = slots[index];
+          const bounds = slot.getBoundingClientRect();
+          if (bounds.top >= visibleBottom) break;
+          const visibleWidth = Math.max(
+            0,
+            Math.min(bounds.right, visibleRight) - Math.max(bounds.left, visibleLeft)
+          );
+          const visibleHeight = Math.max(
+            0,
+            Math.min(bounds.bottom, visibleBottom) - Math.max(bounds.top, visibleTop)
+          );
+          if (visibleWidth > 0 && visibleHeight > 0) {
+            visiblePages.push({
+              pageNumber: Number(slot.dataset.pageNumber),
+              area: visibleWidth * visibleHeight,
+            });
+          }
+        }
+
+        const visibleActivePage = activePageForViewport(visiblePages);
+        if (!visibleActivePage || visiblePages.length === 0) return;
+        const firstVisiblePage = visiblePages[0].pageNumber;
+        const lastVisiblePage = visiblePages[visiblePages.length - 1].pageNumber;
+        const previous = lastViewportRef.current;
+        if (
+          previous &&
+          previous.documentId === documentId &&
+          previous.activePage === visibleActivePage &&
+          previous.firstVisiblePage === firstVisiblePage &&
+          previous.lastVisiblePage === lastVisiblePage
+        ) {
+          return;
+        }
+        lastViewportRef.current = {
+          documentId,
+          activePage: visibleActivePage,
+          firstVisiblePage,
+          lastVisiblePage,
+        };
+        dispatch({
+          type: "setViewportPages",
+          documentId,
+          activePage: visibleActivePage,
+          firstVisiblePage,
+          lastVisiblePage,
+        });
+      });
+    };
+
+    scrollRoot.addEventListener("scroll", updateViewport, { passive: true });
+    window.addEventListener("resize", updateViewport);
+    updateViewport();
+    return () => {
+      scrollRoot.removeEventListener("scroll", updateViewport);
+      window.removeEventListener("resize", updateViewport);
+      if (frame !== undefined) window.cancelAnimationFrame(frame);
+    };
+  }, [dispatch, documentId, pageCount]);
+
+  useEffect(() => {
+    if (
+      documentId === undefined ||
+      pageCount === 0 ||
+      sourceReveal?.documentId !== documentId ||
+      sourceReveal.revision === lastRevealRevisionRef.current
+    ) {
+      return;
+    }
+    if (countMismatch && sourceReveal.citationId !== undefined) {
+      lastRevealRevisionRef.current = sourceReveal.revision;
+      return;
+    }
+    if (sourceReveal.pageNumber < 1 || sourceReveal.pageNumber > pageCount) return;
+
+    const scrollRoot = viewerRef.current?.parentElement;
+    const pageSlot = viewerRef.current?.querySelector?.<HTMLElement>(
+      `.viewer-page-slot[data-page-number="${sourceReveal.pageNumber}"]`
+    );
+    const layout = pageLayouts.get(sourceReveal.pageNumber);
+    if (!scrollRoot || !pageSlot || !layout) return;
+    if (
+      sourceReveal.citationId !== undefined &&
+      typeof layout.transform === "string"
+    ) {
+      lastRevealRevisionRef.current = sourceReveal.revision;
+      scrollRoot.dispatchEvent(new Event("scroll"));
+      return;
+    }
+
+    const pageBounds = pageSlot.getBoundingClientRect();
+    const rootBounds = scrollRoot.getBoundingClientRect();
+    const navbarHeight =
+      scrollRoot.querySelector<HTMLElement>("#navbar")?.getBoundingClientRect().height ?? 0;
+    if (sourceReveal.citationId !== undefined) {
+      const selectedLayer = Array.from(
+        pageSlot.querySelectorAll<HTMLElement>(".viewer-citation-layer")
+      ).find(layer => layer.dataset.citationId === sourceReveal.citationId);
+      const floater = selectedLayer?.querySelector<HTMLElement>("#floater");
+      if (floater) {
+        const floaterBounds = floater.getBoundingClientRect();
+        let targetTop = floaterBounds.top;
+        let targetBottom = floaterBounds.bottom;
+        // The requested page's part of the citation and everything after it.
+        const citationHighlights =
+          hasCitationContext(state.ux) &&
+          state.ux.citationId === sourceReveal.citationId
+            ? state.ux.citationHighlights.filter(
+                highlight => highlight.pageNumber >= sourceReveal.pageNumber
+              )
+            : [{
+                pageNumber: sourceReveal.pageNumber,
+                polygons: sourceReveal.polygons ?? [],
+              }];
+        const pagePositions = new Map<number, { top: number; scaleY: number }>();
+        for (const { pageNumber } of citationHighlights) {
+          const citedPageSlot = viewerRef.current?.querySelector<HTMLElement>(
+            `.viewer-page-slot[data-page-number="${pageNumber}"]`
+          );
+          const citedLayout = pageLayouts.get(pageNumber);
+          if (
+            citedPageSlot &&
+            citedLayout &&
+            typeof citedLayout.transform !== "string"
+          ) {
+            pagePositions.set(pageNumber, {
+              top: citedPageSlot.getBoundingClientRect().top,
+              scaleY: citedLayout.transform.scaleY,
+            });
+          }
+        }
+        const citationBounds = sourceReveal.controlsOnly
+          ? undefined
+          : citationVerticalBounds(citationHighlights, pagePositions);
+        if (citationBounds) {
+          targetTop = Math.min(targetTop, citationBounds.top);
+          targetBottom = Math.max(targetBottom, citationBounds.bottom);
+        }
+        const adjustment = scrollAdjustmentToReveal(
+          { top: targetTop, bottom: targetBottom },
+          sourceReveal.controlsOnly ? undefined : pageBounds,
+          { top: rootBounds.top + navbarHeight, bottom: rootBounds.bottom },
+          8
+        );
+        if (adjustment !== 0) scrollRoot.scrollTop += adjustment;
+        lastRevealRevisionRef.current = sourceReveal.revision;
+        return;
+      }
+    }
+
+    let regionTop = 0;
+    if (
+      sourceReveal.polygons?.length &&
+      typeof layout.transform !== "string" &&
+      !countMismatch
+    ) {
+      const yCoordinates = sourceReveal.polygons
+        .filter(isValidCitationPolygon)
+        .flatMap((polygon) =>
+          polygon.filter((_, index) => index % 2 === 1)
+        );
+      if (yCoordinates.length > 0 && yCoordinates.every(Number.isFinite)) {
+        regionTop = Math.min(...yCoordinates) * layout.transform.scaleY;
+      }
+    }
+    scrollRoot.scrollTop +=
+      pageBounds.top - (rootBounds.top + navbarHeight) + regionTop;
+    lastRevealRevisionRef.current = sourceReveal.revision;
+  }, [
+    countMismatch,
+    documentId,
+    pageCount,
+    pageLayouts,
+    sourceReveal,
+    state.ux,
+  ]);
+
+  const citationIdAt = (pageNumber: number, point: Point) => {
+    const { ux } = state;
+    const candidates = state.questions[ux.questionIndex].citations
+      .filter(citation => citation.documentId === documentId)
+      .map(citation => ({
+        citationId: citation.citationId,
+        polygons: validCitationPolygonsForPage(
+          isResizeMode(ux) && ux.citationId === citation.citationId
+            ? ux.currentBounds
+            : citation.bounds,
+          pageNumber
+        ),
+      }));
+    if (ux.mode === ApplicationMode.PendingCitation) {
+      candidates.push({
+        citationId: "pending",
+        polygons: validCitationPolygonsForPage(ux.bounds, pageNumber),
+      });
+    }
+    return citationAtPoint(candidates, point);
+  };
+
+  const setPreview = (citationId?: string) => {
+    if (citationId !== viewerState.previewCitationId) {
+      dispatch({ type: "previewCitation", citationId });
+    }
+  };
+
+  // Preview whatever a click at this position would choose.
+  const previewAt = (target: EventTarget | null, x: number, y: number) => {
+    const page = pageNumberFromTarget(target);
+    const onControl = !!(target as Element | null)?.closest?.("#floater, .resize-handle");
+    const point = page !== undefined && sourceInteractionsEnabled && !onControl
+      ? getPagePoint(page, x, y)
+      : undefined;
+    setPreview(point && citationIdAt(page!, point));
+  };
+
+  // Scrolling moves citations under a resting pointer.
+  useEffect(() => {
+    const scrollRoot = viewerRef.current?.parentElement;
+    if (!scrollRoot) return;
+    const handleScroll = () => {
+      const pointer = pointerRef.current;
+      if (pointer) {
+        previewAt(window.document.elementFromPoint(pointer.x, pointer.y), pointer.x, pointer.y);
+      }
+    };
+    scrollRoot.addEventListener("scroll", handleScroll, { passive: true });
+    return () => scrollRoot.removeEventListener("scroll", handleScroll);
+  });
+
+  const handleMouseLeave = () => {
+    pointerRef.current = undefined;
+    setPreview(undefined);
+  };
+
+  const handleMouseDown = (event: React.MouseEvent<HTMLDivElement>) => {
+    selectionStartRef.current = undefined;
+    if (!sourceInteractionsEnabled ||
+      (mode === ApplicationMode.PendingCitation && asyncing)) {
+      return;
+    }
+
+    const page = pageNumberFromTarget(event.target) ?? activePage ?? currentPage;
+    if (page < 1 || page > pageCount) return;
+    const point = getPagePoint(page, event.clientX, event.clientY, true);
+    if (!point) return;
+
+    const citationId = citationIdAt(page, point);
+    // Over a citation, wait for mouseup or movement to tell a click from a drag.
+    if (citationId !== undefined &&
+      !(isResizeMode(state.ux) && state.ux.citationId === citationId)) {
+      selectionStartRef.current = { pageNumber: page, point, citationId };
+      return;
+    }
+
+    if (isResizeMode(state.ux)) {
+      if (page !== uxPageNumber) return;
+      const bounds = state.ux.currentBounds;
+      if (
+        bounds.some(({ polygon }) =>
+          point.x >= polygon[0] &&
+          point.y >= polygon[1] &&
+          point.x <= polygon[4] &&
+          point.y <= polygon[5]
+        )
+      ) {
+        return;
+      }
       dispatch({ type: "cancelResize" });
       dispatch({ type: "selectCitation" });
     } else if (mode === ApplicationMode.ViewingCitation) {
       dispatch({ type: "selectCitation" });
     }
-    setMouseDown(point);
-  }, [isReady, viewerElem, mode, ux, isPendingCitation, isAsyncing, dispatch]);
+
+    selectionStartRef.current = { pageNumber: page, point };
+  };
+
+  const handleMouseMove = (event: React.MouseEvent<HTMLDivElement>) => {
+    pointerRef.current = { x: event.clientX, y: event.clientY };
+    if (!selectionStartRef.current && !event.buttons) {
+      previewAt(event.target, event.clientX, event.clientY);
+    }
+    if (!sourceInteractionsEnabled ||
+      (mode === ApplicationMode.PendingCitation && asyncing)) {
+      return;
+    }
+    const selectionStart = selectionStartRef.current;
+    if (!selectionStart || mode === ApplicationMode.SelectingNewCitation) return;
+
+    const point = getPagePoint(
+      selectionStart.pageNumber,
+      event.clientX,
+      event.clientY,
+      true
+    );
+    if (!point) return;
+    if (
+      Math.abs(selectionStart.point.x - point.x) > 0.1 ||
+      Math.abs(selectionStart.point.y - point.y) > 0.1
+    ) {
+      selectionStart.citationId = undefined;
+      setPreview(undefined);
+      dispatch({
+        type: "setSelectionStart",
+        documentId: documentId!,
+        pageNumber: selectionStart.pageNumber,
+        start: selectionStart.point,
+        end: point,
+      });
+    }
+  };
+
+  const handleMouseUp = () => {
+    const start = selectionStartRef.current;
+    selectionStartRef.current = undefined;
+    if (mode === ApplicationMode.SelectingNewCitation) {
+      dispatch({ type: "endSelection" });
+    } else if (start?.citationId === "pending") {
+      dispatch({ type: "revealPendingCitation" });
+    } else if (start?.citationId !== undefined) {
+      dispatch({
+        type: "selectCitation",
+        citationId: start.citationId,
+        pageNumber: start.pageNumber,
+      });
+    }
+  };
 
   useEffect(() => {
-    if ((mode !== ApplicationMode.ResizingCitation && mode !== ApplicationMode.SelectingNewCitation) || isAsyncing || typeof window === "undefined") return;
-    const move = (event: globalThis.MouseEvent) => {
-      if (mode === ApplicationMode.ResizingCitation && viewerRef.current) dispatch({
-        type: "updateResizeDrag",
-        currentPointerPosition: currentPoint(event, viewerRef.current),
-      });
+    if (!sourceInteractionsEnabled) return;
+    if (typeof window === "undefined") return;
+    if (
+      mode !== ApplicationMode.ResizingCitation &&
+      mode !== ApplicationMode.SelectingNewCitation
+    ) {
+      return;
+    }
+
+    const handleWindowMouseMove = (event: MouseEvent) => {
+      if (asyncing) return;
+      if (uxPageNumber === undefined) return;
+      const point = getPagePoint(
+        uxPageNumber,
+        event.clientX,
+        event.clientY,
+        true
+      );
+      if (!point) return;
+      if (mode === ApplicationMode.ResizingCitation) {
+        dispatch({ type: "updateResizeDrag", currentPointerPosition: point });
+      } else {
+        dispatch({ type: "setSelectionEnd", end: point });
+      }
     };
-    const stop = (event: globalThis.Event) => {
-      // Selection releases inside the viewer are handled by handleMouseUp.
-      if (mode === ApplicationMode.SelectingNewCitation && event.type === "mouseup" &&
-        event.target instanceof Node && viewerRef.current?.contains(event.target)) return;
-      setMouseDown(undefined);
+    const endDrag = () => {
+      selectionStartRef.current = undefined;
       dispatch(mode === ApplicationMode.ResizingCitation
         ? { type: "stopResizeDrag" }
         : { type: "endSelection" });
     };
-    window.addEventListener("mousemove", move);
-    window.addEventListener("mouseup", stop, { once: true });
-    window.addEventListener("blur", stop, { once: true });
-    return () => {
-      window.removeEventListener("mousemove", move);
-      window.removeEventListener("mouseup", stop);
-      window.removeEventListener("blur", stop);
+    const handleWindowMouseUp = (event?: MouseEvent) => {
+      // Selection releases inside the viewer are handled by handleMouseUp.
+      if (
+        mode === ApplicationMode.SelectingNewCitation &&
+        event?.type === "mouseup" &&
+        typeof Node !== "undefined" &&
+        event.target instanceof Node &&
+        viewerRef.current?.contains?.(event.target)
+      ) {
+        return;
+      }
+      endDrag();
     };
-  }, [mode, isAsyncing, dispatch]);
 
-  const handleMouseUp = useCallback(() => {
-    if (mode === ApplicationMode.SelectingNewCitation) {
-      dispatch({ type: "endSelection" });
-    } else {
-      setMouseDown(undefined);
-    }
-  }, [mode, dispatch]);
+    window.addEventListener("mousemove", handleWindowMouseMove);
+    window.addEventListener("mouseup", handleWindowMouseUp);
+    window.addEventListener("blur", endDrag);
+    return () => {
+      window.removeEventListener("mousemove", handleWindowMouseMove);
+      window.removeEventListener("mouseup", handleWindowMouseUp);
+      window.removeEventListener("blur", endDrag);
+    };
+  }, [
+    dispatch,
+    getPagePoint,
+    mode,
+    sourceInteractionsEnabled,
+    asyncing,
+    uxPageNumber,
+  ]);
 
-  const tolerance = 0.1;
-
-  const handleMouseMove = useCallback((e: MouseEvent) => {
-    if (!isReady || (isPendingCitation && isAsyncing)) return;
-
-    const point = currentPoint(e, viewerElem);
-
-    if ((mode === ApplicationMode.ViewingDocument || isPendingCitation) && mouseDown && (Math.abs(mouseDown.x - point.x) > tolerance || Math.abs(mouseDown.y - point.y) > tolerance)) {
-      setMouseDown(undefined);
-      dispatch({ type: "setSelectionStart", start: mouseDown, end: point });
-    } else if (mode === ApplicationMode.SelectingNewCitation) {
-      dispatch({ type: "setSelectionEnd", end: point, });
-    }
-  }, [isReady, viewerElem, mode, isPendingCitation, isAsyncing, mouseDown, dispatch]);
-
-  const onDocumentLoadSuccess = useCallback(() => { }, []);
-
-  const updateViewerSize = useCallback(
-    ({ height, width }: PageCallback) => {
-      dispatch({
-        type: "setViewerSize",
-        width,
-        height,
-      });
-    },
-    [dispatch]
-  );
-
-  if (documentId !== undefined)
-    console.log("pdf", docFromId[documentId].pdfUrl);
+  if (documentId === undefined || !document) {
+    return <div>Select a document to view its PDF</div>;
+  }
 
   return (
-    <div ref={viewerRef} id="viewer-viewport" className="unselectable showtextselection"
+    <div
+      id="viewer-viewport"
+      ref={viewerRef}
       onMouseDown={handleMouseDown}
-      onMouseUp={handleMouseUp}
       onMouseMove={handleMouseMove}
+      onMouseUp={handleMouseUp}
+      onMouseLeave={handleMouseLeave}
     >
-      {documentId == undefined ? (
-        <div>
-          <p>You can select a document in the sidebar.</p>
+      {countMismatch && (
+        <div className="viewer-status viewer-status-error" role="alert">
+          Page count mismatch: the PDF has {pdfPageCount} pages and its analysis has {document.pages}.
+          Citation positioning is unavailable; raw PDF navigation remains available.
         </div>
-      ) : pageNumber == undefined ? (
-        <div>
-          <p>
-            The selected citation could not be found on the document. You may
-            explore this document using the page navigation above.
-          </p>
-        </div>
-      ) : (
-        <>
-          <Document
-            file={docFromId[documentId].pdfUrl}
-            onLoadSuccess={onDocumentLoadSuccess}
-          >
-            <Page
-              pageNumber={pageNumber}
-              onRenderSuccess={updateViewerSize}
-              className="viewer-page"
-              renderAnnotationLayer={false}
-              renderTextLayer={false}
-            />
-          </Document>
-          <CitationOverlay />
-        </>
       )}
+      {documentError && (
+        <div className="viewer-status viewer-status-error" role="alert">
+          Unable to load this PDF: {documentError}
+        </div>
+      )}
+      <Document
+        key={documentId}
+        file={document.pdfUrl}
+        onLoadSuccess={handleDocumentLoadSuccess}
+        onLoadError={handleDocumentLoadError}
+        loading={<div className="viewer-status">Loading PDF…</div>}
+        error={<div className="viewer-status viewer-status-error" role="alert">Unable to load PDF.</div>}
+      >
+        {pageCount === 0 && !documentError && (
+          <div className="viewer-status">Loading PDF page dimensions…</div>
+        )}
+        {Array.from({ length: pageCount }, (_, index) => {
+          const page = index + 1;
+          const layout = pageLayouts.get(page);
+          if (!layout) return null;
+          const transform =
+            typeof layout.transform === "string" ? undefined : layout.transform;
+
+          return (
+            <div
+              className="viewer-page-slot"
+              data-page-number={page}
+              key={page}
+              style={{ width: layout.width, height: layout.height }}
+            >
+              {pagesToRender.has(page) ? (
+                <>
+                  <Page
+                    className="viewer-page"
+                    pageNumber={page}
+                    renderAnnotationLayer={false}
+                    renderTextLayer={false}
+                  />
+                  <CitationOverlay
+                    pageNumber={page}
+                    pageWidth={layout.width}
+                    pageHeight={layout.height}
+                    transform={transform}
+                    citationInteractionsEnabled={
+                      sourceInteractionsEnabled && transform !== undefined
+                    }
+                  />
+                </>
+              ) : (
+                <div className="viewer-page-placeholder" aria-hidden="true" />
+              )}
+              {typeof layout.transform === "string" &&
+                !countMismatch &&
+                pagesToRender.has(page) && (
+                  <div className="viewer-page-status" role="status">
+                    Citation positioning unavailable: {layout.transform}
+                  </div>
+                )}
+            </div>
+          );
+        })}
+      </Document>
     </div>
   );
 }

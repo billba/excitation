@@ -196,8 +196,34 @@ export interface Question {
 }
 
 export interface ViewerState {
+  documentId?: number;
+  // The citation under the pointer, shown as if it were selected.
+  previewCitationId?: string;
+  pdfPageCount?: number;
+  documentError?: string;
+  pageGeometry: Record<number, ViewerPageGeometry>;
+  activePage?: number;
+  visiblePageRange?: {
+    firstPage: number;
+    lastPage: number;
+  };
+  sourceReveal?: {
+    revision: number;
+    documentId: number;
+    pageNumber: number;
+    citationId?: string;
+    polygons?: number[][];
+    // Scroll only as far as needed to show the citation's controls.
+    controlsOnly?: boolean;
+  };
+}
+
+export interface ViewerPageGeometry {
+  pageNumber: number;
   width: number;
   height: number;
+  rotation: number;
+  error?: string;
 }
 
 export interface FormMetadata {

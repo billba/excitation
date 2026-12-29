@@ -65,6 +65,36 @@ const doc: FormDocument = {
   },
 };
 
+function setPdfMetadata(store: ReturnType<typeof createStore>, document: FormDocument) {
+  const pages = Array.from({ length: document.pages }, (_, index) => {
+    const pageNumber = index + 1;
+    const analysisPage = document.di.analyzeResult.pages.find(
+      page => page.pageNumber === pageNumber
+    );
+    const scale = analysisPage?.unit === "pixel" ? 1 : 72;
+    return {
+      pageNumber,
+      width: (analysisPage?.width ?? 612 / scale) * scale,
+      height: (analysisPage?.height ?? 792 / scale) * scale,
+      rotation: 0,
+    };
+  });
+  store.set(stateAtom, {
+    type: "setPdfPageMetadata",
+    documentId: document.documentId,
+    pageCount: document.pages,
+    pages,
+  });
+}
+
+let viewerHookRefs: Array<{ current: unknown }>;
+
+function queueViewerHookRefs() {
+  for (const ref of viewerHookRefs) {
+    vi.mocked(useRef).mockReturnValueOnce(ref as never);
+  }
+}
+
 function findElement(node: unknown, predicate: (element: ReactElement) => boolean): ReactElement | undefined {
   if (Array.isArray(node)) {
     for (const child of node) {
@@ -77,12 +107,25 @@ function findElement(node: unknown, predicate: (element: ReactElement) => boolea
   }
 }
 
+function findElements(node: unknown, predicate: (element: ReactElement) => boolean): ReactElement[] {
+  if (Array.isArray(node)) return node.flatMap(child => findElements(child, predicate));
+  if (!isValidElement<{ children?: unknown }>(node)) return [];
+  return [
+    ...(predicate(node) ? [node] : []),
+    ...findElements(node.props.children, predicate),
+  ];
+}
+
 function renderComponent(element: ReactElement): ReactElement {
   let rendered = element;
   while (typeof rendered.type === "function") {
     rendered = (rendered.type as (props: typeof rendered.props) => ReactElement)(rendered.props);
   }
   return rendered;
+}
+
+function renderCitationOverlay(element: ReactElement): ReactElement {
+  return (element.type as (props: typeof element.props) => ReactElement)(element.props);
 }
 
 function findElementInComponent(
@@ -114,6 +157,7 @@ describe("pending citations", () => {
 
   function renderViewer() {
     updateHooks();
+    queueViewerHookRefs();
     return Viewer();
   }
 
@@ -138,8 +182,15 @@ describe("pending citations", () => {
     store = createStore();
     setMouseDown.mockReset();
     vi.mocked(useRef).mockReturnValue({
-      current: { getBoundingClientRect: () => ({ left: 0, top: 0 }) },
+      current: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 576, height: 792 }) },
     });
+    viewerHookRefs = [
+      { current: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 576, height: 792 }) } },
+      { current: undefined },
+      { current: undefined },
+      { current: undefined },
+      { current: undefined },
+    ];
     const citation: Citation = {
       citationId: "other", documentId: 1, excerpt: "existing",
       review: Review.Unreviewed, bounds,
@@ -152,6 +203,7 @@ describe("pending citations", () => {
         questions: [{ questionId: 1, text: "Question", citations: [citation] }],
       },
     });
+    setPdfMetadata(store, doc);
   });
 
   it.each([-1, 1, 0.5, NaN, Infinity])(
@@ -253,6 +305,228 @@ describe("pending citations", () => {
     });
   });
 
+  it("renders every active-question citation on its page with selected-only controls", () => {
+    const otherCitation: Citation = {
+      citationId: "other-page-citation",
+      documentId: 1,
+      excerpt: "another source",
+      review: Review.Approved,
+      bounds: [{ pageNumber: 1, polygon: [2, 2, 3, 2, 3, 3, 2, 3] }],
+    };
+    const otherDocumentCitation: Citation = {
+      ...otherCitation,
+      citationId: "other-document-citation",
+      documentId: 2,
+    };
+    const invalidGeometryCitation: Citation = {
+      ...otherCitation,
+      citationId: "invalid-geometry-citation",
+      bounds: [{ pageNumber: 1, polygon: [1, 2, 3] }],
+    };
+    const otherQuestionCitation: Citation = {
+      ...otherCitation,
+      citationId: "other-question-citation",
+    };
+    store = createStore();
+    store.set(stateAtom, { type: "loadForm" });
+    store.set(stateAtom, {
+      type: "loadFormSuccess",
+      questionIndex: 0,
+      docs: [doc, { ...doc, documentId: 2 }],
+      form: {
+        metadata: { formId: 1, formName: "test", templateName: "test" },
+        questions: [
+          {
+            questionId: 1,
+            text: "Question",
+            citations: [
+              { citationId: "other", documentId: 1, excerpt: "selected", review: Review.Unreviewed, bounds },
+              otherCitation,
+              otherDocumentCitation,
+              invalidGeometryCitation,
+            ],
+          },
+          { questionId: 2, text: "Other question", citations: [otherQuestionCitation] },
+        ],
+      },
+    });
+    setPdfMetadata(store, doc);
+    store.set(stateAtom, { type: "selectCitation", citationId: "other" });
+
+    const layersForPage = (pageNumber: number) => {
+      const element = findElements(renderViewer(), candidate =>
+        typeof candidate.type === "function" &&
+        candidate.type.name === "CitationOverlay" &&
+        candidate.props.pageNumber === pageNumber
+      )[0];
+      if (!element) throw new Error(`Missing overlay for page ${pageNumber}`);
+      const overlay = (
+        element.type as (props: typeof element.props) => ReactElement
+      )(element.props);
+      return findElements(overlay, layer =>
+        typeof layer.props.className === "string" &&
+        layer.props.className.includes("viewer-citation-layer")
+      );
+    };
+
+    const selectedLayers = layersForPage(1);
+    expect(selectedLayers.map(layer => layer.props["data-citation-id"])).toEqual([
+      "other",
+      "other-page-citation",
+    ]);
+    const selectedLayer = selectedLayers.find(
+      layer => layer.props["data-citation-id"] === "other"
+    )!;
+    const unselectedLayer = selectedLayers.find(
+      layer => layer.props["data-citation-id"] === "other-page-citation"
+    )!;
+    expect(selectedLayer.props.style.opacity).toBe(1);
+    expect(unselectedLayer.props.style.opacity).toBe(0.25);
+    expect(findElement(selectedLayer, child => child.props.id === "floater")).toBeDefined();
+    expect(findElement(unselectedLayer, child => child.props.id === "floater")).toBeUndefined();
+    expect(findElement(unselectedLayer, child => child.props.id === "start-resize")).toBeUndefined();
+
+    store.set(stateAtom, { type: "selectCitation" });
+    const unselectedLayers = layersForPage(1);
+    expect(unselectedLayers).toHaveLength(2);
+    expect(unselectedLayers.every(layer =>
+      layer.props.className.includes("viewer-citation-unselected") &&
+      layer.props.style.opacity === 0.25 &&
+      findElement(layer, child => child.props.id === "floater") === undefined
+    )).toBe(true);
+  });
+
+  it("limits mounted PDF canvases to the visible page range and one-page buffers", () => {
+    const longDocument = { ...doc, pages: 6 };
+    store = createStore();
+    store.set(stateAtom, { type: "loadForm" });
+    store.set(stateAtom, {
+      type: "loadFormSuccess",
+      questionIndex: 0,
+      docs: [longDocument],
+      form: {
+        metadata: { formId: 1, formName: "test", templateName: "test" },
+        questions: [{
+          questionId: 1,
+          text: "Question",
+          citations: [{ citationId: "other", documentId: 1, excerpt: "source", review: Review.Unreviewed, bounds }],
+        }],
+      },
+    });
+    setPdfMetadata(store, longDocument);
+
+    for (const [firstVisiblePage, lastVisiblePage, expectedMounted] of [
+      [1, 3, 4],
+      [2, 4, 5],
+      [4, 6, 4],
+    ]) {
+      store.set(stateAtom, {
+        type: "setViewportPages",
+        documentId: 1,
+        activePage: firstVisiblePage,
+        firstVisiblePage,
+        lastVisiblePage,
+      });
+      const mountedPages = findElements(renderViewer(), element =>
+        element.props.className === "viewer-page"
+      );
+      expect(mountedPages).toHaveLength(expectedMounted);
+      expect(mountedPages.length).toBeLessThanOrEqual(
+        lastVisiblePage - firstVisiblePage + 3
+      );
+    }
+  });
+
+  it("keeps raw PDF navigation available but disables citation overlays on page-count mismatch", () => {
+    store.set(stateAtom, {
+      type: "setPdfPageMetadata",
+      documentId: 1,
+      pageCount: 3,
+      pages: [
+        { pageNumber: 1, width: 576, height: 792, rotation: 0 },
+        { pageNumber: 2, width: 612, height: 792, rotation: 0 },
+        { pageNumber: 3, width: 612, height: 792, rotation: 0 },
+      ],
+    });
+    const tree = renderViewer();
+    const alert = findElement(tree, element => element.props.role === "alert");
+    expect(alert?.props.children.join("")).toContain(
+      "Page count mismatch: the PDF has 3 pages and its analysis has 2."
+    );
+    expect(findElements(tree, element => element.props.className === "viewer-page"))
+      .toHaveLength(2);
+    const overlays = findElements(tree, element =>
+      typeof element.type === "function" && element.type.name === "CitationOverlay"
+    );
+    expect(overlays.length).toBeGreaterThan(0);
+    expect(overlays.every(element =>
+      (element.type as (props: typeof element.props) => ReactElement)(element.props) === null
+    )).toBe(true);
+
+    const previousUX = loadedState().ux;
+    const viewer = findElement(tree, element => element.props.id === "viewer-viewport");
+    viewer?.props.onMouseDown(mouse(10, 10));
+    expect(loadedState().ux).toEqual(previousUX);
+    store.set(stateAtom, { type: "goto", pageNumber: 3 });
+    expect(loadedState().viewer.activePage).toBe(3);
+  });
+
+  it("continues citations to their next region while page browsing retains citation identity", () => {
+    const thirdPageDocument = { ...doc, pages: 3 };
+    const citation: Citation = {
+      citationId: "continued",
+      documentId: 1,
+      excerpt: "continued citation",
+      review: Review.Unreviewed,
+      bounds: [
+        { pageNumber: 1, polygon: [1, 1, 2, 1, 2, 2, 1, 2] },
+        { pageNumber: 3, polygon: [3, 4, 4, 4, 4, 5, 3, 5] },
+      ],
+    };
+    store = createStore();
+    store.set(stateAtom, { type: "loadForm" });
+    store.set(stateAtom, {
+      type: "loadFormSuccess",
+      questionIndex: 0,
+      docs: [thirdPageDocument],
+      form: {
+        metadata: { formId: 1, formName: "test", templateName: "test" },
+        questions: [{ questionId: 1, text: "Question", citations: [citation] }],
+      },
+    });
+    setPdfMetadata(store, thirdPageDocument);
+    store.set(stateAtom, { type: "selectCitation", citationId: citation.citationId });
+
+    store.set(stateAtom, { type: "nextPage" });
+    expect(loadedState().ux).toMatchObject({
+      mode: ApplicationMode.ViewingCitation,
+      citationId: citation.citationId,
+    });
+    expect(loadedState().viewer.sourceReveal).toMatchObject({
+      pageNumber: 2,
+      citationId: undefined,
+      polygons: undefined,
+    });
+    store.set(stateAtom, {
+      type: "setViewportPages",
+      documentId: 1,
+      activePage: 2,
+      firstVisiblePage: 1,
+      lastVisiblePage: 2,
+    });
+
+    store.set(stateAtom, { type: "nextCitationPage" });
+    expect(loadedState().viewer).toMatchObject({
+      activePage: 3,
+      visiblePageRange: undefined,
+      sourceReveal: {
+        pageNumber: 3,
+        citationId: citation.citationId,
+        polygons: [citation.bounds![1].polygon],
+      },
+    });
+  });
+
   it("reverts an optimistic review to the state before the save", () => {
     const previous = loadedState();
     store.set(stateAtom, {
@@ -329,6 +603,7 @@ describe("pending citations", () => {
           },
         });
         send({ type: "selectCitation", citationId: citation.citationId });
+        setPdfMetadata(store, document);
       }
       function move(x: number, y: number) {
         send({ type: "updateResizeDrag", currentPointerPosition: { x, y } });
@@ -352,13 +627,19 @@ describe("pending citations", () => {
         vi.mocked(useAppState).mockReturnValue([loaded(), send]);
         vi.mocked(useAppStateValue).mockReturnValue(loaded());
         vi.mocked(useDispatchAppState).mockReturnValue(send);
+        queueViewerHookRefs();
         return Viewer();
       }
       function overlay() {
         const element = findElement(viewer(), element =>
           typeof element.type === "function" && element.type.name === "CitationOverlay");
         if (!element) throw new Error("Missing citation overlay");
-        return (element.type as () => ReactElement)();
+        const rendered = renderCitationOverlay(element);
+        return findElement(rendered, layer =>
+          typeof layer.props.className === "string" &&
+          layer.props.className.includes("viewer-citation-layer") &&
+          !layer.props.className.includes("viewer-citation-unselected")
+        ) ?? rendered;
       }
       beforeEach(() => {
         diMock.real = true;
@@ -464,6 +745,8 @@ describe("pending citations", () => {
       it("does not constrain a citation added in this session", () => {
         send({
           type: "setSelectionStart",
+          documentId: 1,
+          pageNumber: 1,
           start: { x: 2.4, y: 1.25 }, end: { x: 3.4, y: 1.25 },
         });
         send({ type: "endSelection" });
@@ -524,7 +807,10 @@ describe("pending citations", () => {
               send({ type: "stopResizeDrag" });
             } else if (action === "cancel") send({ type: "cancelResize" });
             else if (action === "gotoQuestion") send({ type: action, questionIndex: 1 });
-            else if (action === "setSelectionStart") send({ type: action, start: { x: 1.4, y: 1.25 }, end: { x: 2.4, y: 1.25 } });
+            else if (action === "setSelectionStart") send({
+              type: action, documentId: 1, pageNumber: 1,
+              start: { x: 1.4, y: 1.25 }, end: { x: 2.4, y: 1.25 },
+            });
             else send({ type: action });
           }
           expect(loaded().ux.mode).not.toBe(ApplicationMode.ResizePending);
@@ -634,6 +920,31 @@ describe("pending citations", () => {
         expect(overlay().props.className).not.toContain("resize-dragging");
         for (const cleanup of cleanups) cleanup();
         expect(removeEventListener).toHaveBeenCalledWith("mouseup", expect.any(Function));
+        vi.unstubAllGlobals();
+      });
+
+      it("requests a controls-only reveal when a resize needs approval", () => {
+        pending();
+        expect(loaded().viewer.sourceReveal).toMatchObject({
+          citationId: "saved", pageNumber: 1, controlsOnly: true,
+        });
+      });
+
+      it("ends a resize drag released over the page", () => {
+        const listeners = new Map<string, (event: unknown) => void>();
+        vi.stubGlobal("window", {
+          addEventListener: (name: string, handler: (event: unknown) => void) => listeners.set(name, handler),
+          removeEventListener: vi.fn(),
+        });
+        class FakeNode {}
+        vi.stubGlobal("Node", FakeNode);
+        Object.assign(viewerHookRefs[0].current as object, { contains: () => true });
+        vi.mocked(useEffect).mockImplementation(effect => { effect(); });
+        send({ type: "selectResizeHandle", handle: ResizeHandle.End });
+        move(2.4, 2.25);
+        viewer();
+        listeners.get("mouseup")!({ type: "mouseup", target: new FakeNode() });
+        expect(loaded().ux.mode).toBe(ApplicationMode.ResizePending);
         vi.unstubAllGlobals();
       });
 
@@ -877,19 +1188,34 @@ describe("pending citations", () => {
     });
   });
 
-  it("shows only the selection highlight while dragging", () => {
+  it("keeps question citations outlined while dragging a new selection", () => {
     store.set(stateAtom, { type: "selectCitation" });
-    store.set(stateAtom, { type: "setSelectionStart", start: { x: 1, y: 1 }, end: { x: 2, y: 2 } });
+    store.set(stateAtom, {
+      type: "setSelectionStart", documentId: 1, pageNumber: 1,
+      start: { x: 1, y: 1 }, end: { x: 2, y: 2 },
+    });
     const viewer = renderViewer();
     const element = findElement(viewer, element =>
       typeof element.type === "function" && element.type.name === "CitationOverlay");
     if (!element) throw new Error("Missing citation overlay");
-    const overlay = (element.type as () => ReactElement)();
-    const highlight = findElement(overlay, element => element.props.className === "highlight-svg");
-    expect(highlight?.props.polygons).toEqual([[1, 1, 2, 1, 2, 2, 1, 2]]);
+    const overlay = renderCitationOverlay(element);
+    const layers = findElements(overlay, layer =>
+      typeof layer.props.className === "string" &&
+      layer.props.className.includes("viewer-citation-layer")
+    );
+    expect(layers).toHaveLength(2);
+    const draftLayer = layers.find(layer =>
+      !layer.props.className.includes("viewer-citation-unselected")
+    );
+    const existingLayer = layers.find(layer =>
+      layer.props.className.includes("viewer-citation-unselected")
+    );
+    expect(findElement(draftLayer, element => element.props.className === "highlight-svg")?.props.polygons)
+      .toEqual([[1, 1, 2, 1, 2, 2, 1, 2]]);
+    expect(findElement(existingLayer, element => element.props.className.includes("highlight-svg"))?.props.polygons)
+      .toEqual([bounds[0].polygon]);
     expect(findElement(overlay, element => element.props.id === "floater")).toBeUndefined();
     expect(findElement(overlay, element => element.props.id === "start-resize")).toBeUndefined();
-    expect(findElement(overlay, element => element.props.id === "pending-citation-highlight")).toBeUndefined();
   });
 
   it("deletes a pending citation without deleting a saved citation", () => {
@@ -898,7 +1224,7 @@ describe("pending citations", () => {
     const element = findElement(viewer, element =>
       typeof element.type === "function" && element.type.name === "CitationOverlay");
     if (!element) throw new Error("Missing citation overlay");
-    const overlay = (element.type as () => ReactElement)();
+    const overlay = renderCitationOverlay(element);
     const remove = findElement(overlay, element =>
       typeof element.type === "function" && element.type.name === "Delete");
     if (!remove) throw new Error("Missing delete control");
@@ -921,7 +1247,7 @@ describe("pending citations", () => {
     const draftElement = findElement(viewer, element =>
       typeof element.type === "function" && element.type.name === "CitationOverlay");
     if (!draftElement) throw new Error("Missing pending citation");
-    const controls = (draftElement.type as () => ReactElement)();
+    const controls = renderCitationOverlay(draftElement);
     const resizeHandle = findElement(controls, element => element.props.id === handleId);
     if (!resizeHandle) throw new Error(`Missing ${handleId}`);
     const event = { stopPropagation: vi.fn() };
@@ -940,7 +1266,7 @@ describe("pending citations", () => {
     const draftElement = findElement(viewer, element =>
       typeof element.type === "function" && element.type.name === "CitationOverlay");
     expect(draftElement).toBeDefined();
-    const controls = (draftElement!.type as () => ReactElement)();
+    const controls = renderCitationOverlay(draftElement!);
     const approve = findElement(controls, element =>
       typeof element.type === "function" && element.type.name === "Approve");
     expect(approve).toBeDefined();
@@ -956,7 +1282,7 @@ describe("pending citations", () => {
     const pendingOverlayElement = findElement(pendingViewer, element =>
       typeof element.type === "function" && element.type.name === "CitationOverlay");
     if (!pendingOverlayElement) throw new Error("Missing pending citation overlay");
-    const pendingOverlay = (pendingOverlayElement.type as () => ReactElement)();
+    const pendingOverlay = renderCitationOverlay(pendingOverlayElement);
     const pendingApprove = findElement(pendingOverlay, element =>
       typeof element.type === "function" && element.type.name === "Approve");
     if (!pendingApprove) throw new Error("Missing pending approval control");
@@ -1001,7 +1327,7 @@ describe("pending citations", () => {
       const element = findElement(renderViewer(), element =>
         typeof element.type === "function" && element.type.name === "CitationOverlay");
       if (!element) throw new Error("Missing citation overlay");
-      return (element.type as () => ReactElement)();
+      return renderCitationOverlay(element);
     };
     const overlay = renderOverlay();
     expect(findElement(overlay, element =>
@@ -1117,10 +1443,34 @@ describe("pending citations", () => {
     },
   );
 
+  it("previews the hovered citation in place of the draft", () => {
+    draft();
+    const layers = () => {
+      const element = findElement(renderViewer(), element =>
+        typeof element.type === "function" && element.type.name === "CitationOverlay")!;
+      return findElements(renderCitationOverlay(element), layer => !!layer.props["data-citation-id"])
+        .map(layer => [layer.props["data-citation-id"], layer.props.style.opacity]);
+    };
+    expect(layers()).toEqual([["other", 0.25], ["pending", 1]]);
+    store.set(stateAtom, { type: "previewCitation", citationId: "other" });
+    expect(layers()).toEqual([["other", 1]]);
+    expect(loadedState().ux.mode).toBe(ApplicationMode.PendingCitation);
+  });
+
+  it("selects an outline on click but starts a new citation on drag", () => {
+    renderViewer().props.onMouseDown(mouse(10, 10));
+    renderViewer().props.onMouseUp();
+    expect(loadedState().ux).toMatchObject({
+      mode: ApplicationMode.ViewingCitation, citationId: "other",
+    });
+    drag();
+    expect(loadedState().ux.mode).toBe(ApplicationMode.PendingCitation);
+  });
+
   it("preserves the draft on a click and on empty sidebar selection", () => {
     draft();
-    renderViewer().props.onMouseDown(mouse(0, 0));
-    renderViewer().props.onMouseMove(mouse(3, 3));
+    renderViewer().props.onMouseDown(mouse(300, 300));
+    renderViewer().props.onMouseMove(mouse(303, 303));
     renderViewer().props.onMouseUp();
     store.set(stateAtom, { type: "selectCitation" });
     expect(loadedState().ux.mode).toBe(ApplicationMode.PendingCitation);
@@ -1149,19 +1499,10 @@ describe("pending citations", () => {
     expect(loadedState().questions[0].citations).toHaveLength(2);
   });
 
-  it("renders a separate sidebar control that scrolls to the draft without changing state", () => {
+  it("renders a separate sidebar control that reveals the draft without discarding it", () => {
     draft();
-    const scrollIntoView = vi.fn();
-    const viewer = renderViewer();
-    const element = findElement(viewer, element =>
-      typeof element.type === "function" && element.type.name === "CitationOverlay");
-    if (!element) throw new Error("Missing citation overlay");
-    const overlay = (element.type as () => ReactElement)();
-    const anchor = findElement(overlay, element => element.props.id === "pending-citation-highlight");
-    expect(anchor?.props.style).toMatchObject({ left: 72, top: 72 });
-    const getElementById = vi.fn((id: string) =>
-      id === anchor?.props.id ? { scrollIntoView } : null);
-    vi.stubGlobal("document", { getElementById });
+    const previous = loadedState();
+    renderViewer();
     const button = findElementInComponent(
       Sidebar(),
       "SidebarDocument",
@@ -1171,10 +1512,28 @@ describe("pending citations", () => {
     const event = { stopPropagation: vi.fn() };
     button!.props.onClick(event);
     expect(event.stopPropagation).toHaveBeenCalledOnce();
-    expect(getElementById).toHaveBeenCalledWith("pending-citation-highlight");
-    expect(scrollIntoView).toHaveBeenCalledOnce();
-    expect(loadedState().ux.mode).toBe(ApplicationMode.PendingCitation);
+    expect(loadedState().ux).toEqual(previous.ux);
+    expect(loadedState().viewer.sourceReveal).toMatchObject({
+      citationId: "pending",
+      pageNumber: 1,
+      polygons: [[1, 1, 2, 1, 2, 2, 1, 2]],
+    });
     expect(loadedState().asyncState.status).toBe("idle");
-    vi.unstubAllGlobals();
+  });
+
+  it("requests a controls-only reveal when a drag creates a draft", () => {
+    draft();
+    expect(loadedState().viewer.sourceReveal).toMatchObject({
+      citationId: "pending", pageNumber: 1, controlsOnly: true,
+    });
+  });
+
+  it("reveals the selected citation again instead of deselecting it", () => {
+    store.set(stateAtom, { type: "selectCitation", citationId: "other" });
+    const previous = loadedState();
+    store.set(stateAtom, { type: "selectCitation", citationId: "other" });
+    expect(loadedState().ux).toEqual(previous.ux);
+    expect(loadedState().viewer.sourceReveal?.revision)
+      .toBe(previous.viewer.sourceReveal!.revision + 1);
   });
 });

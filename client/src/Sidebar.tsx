@@ -1,4 +1,4 @@
-import { useAppState } from "./State";
+import { useAppState, useDispatchAppState } from "./State";
 import { sortBy } from "./Utility";
 import {
   ReactNode,
@@ -170,7 +170,8 @@ const SidebarDocument = ({
   ux: LoadedState["ux"];
   selectedCitationId: string | undefined;
 }) => {
-  const { dispatchUnlessError } = useDispatchHandler();
+  const { dispatchHandler, dispatchUnlessError } = useDispatchHandler();
+  const dispatch = useDispatchAppState();
 
   return (
     <div className="doc">
@@ -187,13 +188,7 @@ const SidebarDocument = ({
           <button
             type="button"
             className="pending-citation"
-            onClick={(event) => {
-              event.stopPropagation();
-              document.getElementById("pending-citation-highlight")?.scrollIntoView({
-                block: "center",
-                inline: "nearest",
-              });
-            }}
+            onClick={dispatchHandler({ type: "revealPendingCitation" })}
           >
             <strong>Pending citation</strong>
             <span>Page {ux.pageNumber}: {ux.excerpt}</span>
@@ -218,14 +213,14 @@ const SidebarDocument = ({
               prevPageGroupSelected={prevPageGroupSelected}
               nextPageGroupSelected={nextPageGroupSelected}
               key={key}
-              onClick={
-                pageGroupSelected
-                  ? undefined
-                  : dispatchUnlessError({
-                    type: "selectCitation",
-                    citationId,
-                  })
-              }
+              onClick={dispatchUnlessError({
+                type: "selectCitation",
+                citationId,
+              })}
+              onHover={hovered => dispatch({
+                type: "previewCitation",
+                citationId: hovered ? citationId : undefined,
+              })}
             >
               <CitationUX
                 key={citationId}
@@ -349,6 +344,7 @@ const PageGroupHeader = ({
   prevPageGroupSelected,
   nextPageGroupSelected,
   onClick,
+  onHover,
   children,
 }: {
   firstPage: number;
@@ -357,12 +353,15 @@ const PageGroupHeader = ({
   prevPageGroupSelected: boolean;
   nextPageGroupSelected: boolean;
   onClick?: (event: React.MouseEvent) => void;
+  onHover: (hovered: boolean) => void;
   children: ReactNode;
 }) => (
   <div
     className={`page-group ${pageGroupSelected ? "selected" : "unselected"}`}
     key={firstPage * maxPageNumber + lastPage}
     onClick={onClick}
+    onMouseEnter={() => onHover(true)}
+    onMouseLeave={() => onHover(false)}
   >
     <div
       className={`page-header ${pageGroupSelected ? "selected" : "unselected"}`}

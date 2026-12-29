@@ -1,20 +1,34 @@
 import polygonClipping from "polygon-clipping";
+import { isValidCitationPolygon } from "./viewerGeometry";
 
-export const multiple = 72;
-const outlinePadding = 2 / multiple;
+const defaultScale = 72;
+const outlinePadding = 2;
 const cornerRadius = 3;
 
 interface HighlightSvgProps {
   polygons: number[][];
   className?: string;
+  scaleX?: number;
+  scaleY?: number;
+  outlineOnly?: boolean;
 }
 
-export const HighlightSvg = ({ polygons, className }: HighlightSvgProps) => {
-  className = className || "highlight-svg";
+export const HighlightSvg = ({
+  polygons,
+  className = "highlight-svg",
+  scaleX = defaultScale,
+  scaleY = defaultScale,
+  outlineOnly = false,
+}: HighlightSvgProps) => {
+  const scaledPolygons = polygons
+    .filter(isValidCitationPolygon)
+    .map((polygon) => polygon.flatMap((coordinate, index) => [
+      coordinate * (index % 2 === 0 ? scaleX : scaleY),
+    ]));
 
   const ringToPath = (ring: number[][]) => {
     const points = ring
-      .map(([x, y]) => [x * multiple, y * multiple])
+      .map(([x, y]) => [x, y])
       .filter((point, i, all) => {
         const previous = all[(i - 1 + all.length) % all.length];
         return point[0] !== previous[0] || point[1] !== previous[1];
@@ -67,7 +81,7 @@ export const HighlightSvg = ({ polygons, className }: HighlightSvgProps) => {
     ].join(" ");
   };
   const pathsForPadding = (padding: number) => {
-    const edges = polygons.map(poly => ({
+    const edges = scaledPolygons.map(poly => ({
       left: poly[0] - padding,
       top: poly[1] - padding,
       right: poly[4] + padding,
@@ -75,8 +89,8 @@ export const HighlightSvg = ({ polygons, className }: HighlightSvgProps) => {
     }));
     if (padding > 0) {
       // Bridge small inter-line gaps in the outline without changing hit areas.
-      polygons.forEach((upper, upperIndex) => {
-        polygons.forEach((lower, lowerIndex) => {
+      scaledPolygons.forEach((upper, upperIndex) => {
+        scaledPolygons.forEach((lower, lowerIndex) => {
           const gap = lower[1] - upper[5];
           const maxGap = Math.min(upper[5] - upper[1], lower[5] - lower[1]) / 2;
           if (gap <= 2 * padding || gap > maxGap ||
@@ -95,7 +109,7 @@ export const HighlightSvg = ({ polygons, className }: HighlightSvgProps) => {
         padding === 0
           ? ring
               .map(([x, y], i) =>
-                `${i === 0 ? "M" : "L"} ${x * multiple},${y * multiple}`
+                `${i === 0 ? "M" : "L"} ${x},${y}`
               )
               .join(" ") + " Z"
           : ringToPath(ring)
@@ -106,7 +120,7 @@ export const HighlightSvg = ({ polygons, className }: HighlightSvgProps) => {
   const outlinePaths = pathsForPadding(outlinePadding);
 
   return (
-    <svg className={className}>
+    <svg className={[className, outlineOnly && "outline-only"].filter(Boolean).join(" ")}>
       <g className="citation-group">
         {/* First render all the fill areas that capture hover events */}
         {areaPaths.map((d, i) => (
