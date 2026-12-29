@@ -504,7 +504,7 @@ export function Viewer() {
     const page = pageNumberFromTarget(target);
     const onControl = !!(target as Element | null)?.closest?.("#floater, .resize-handle");
     const point = page !== undefined && sourceInteractionsEnabled && !onControl
-      ? getPagePoint(page, x, y)
+      ? getPagePoint(page, x, y, false)
       : undefined;
     setPreview(point && citationIdAt(page!, point));
   };
