@@ -62,13 +62,13 @@ The user is perusing or searching a given document, but no citation is selected.
 
 ##### Add Citation mode
 
-A user enters this mode by mousing down in the document and dragging. This is akin to selecting text in a word processor. The in-process citation is outlined using a distinct style. There are no drag handles or accept/reject buttons, it's just the outline.
+A user enters this mode by mousing down in the document and dragging, or by pressing and holding on a word for 200ms, which selects that word. This is akin to selecting text in a word processor. The in-process citation is outlined using a distinct style. There are resize handles but no accept/reject buttons.
 
 If the user mouses up without having selected any text, we return to [Document Viewing mode](#document-viewing-mode). Otherwise they are now in [Pending Citation mode](#pending-citation).
 
 ##### Pending Citation
 
-In this mode, the pending citation is highlighted on the document but is not yet added to the list. It exists only on the client until accepted; leaving the document or question, or refreshing, discards the unsaved draft. The outline is the same as in [Add Citation](#add-citation-mode), but there are resize handles and the user is shown "accept" and "delete" buttons. They can:
+In this mode, the pending citation is highlighted on the document but is not yet added to the list. It exists only on the client until accepted; leaving the document or question, or refreshing, discards the unsaved draft. The outline is the same as in [Add Citation](#add-citation-mode), with resize handles, and the user is shown "accept" and "delete" buttons. They can:
 
 * Accept the citation (it is added to the list of citations and is now the [selected citation](#a-citation-is-being-viewed))
 * Delete the citation (reverts to [document viewing mode](#document-viewing-mode))
@@ -78,7 +78,7 @@ The sidebar shows a separate, clearly labeled pending citation entry for navigat
 
 Hovering over Accept previews the approved green outline and hides the resize handles. Hovering over Delete hides the outline and resize handles. Moving away restores the draft appearance without changing or saving it.
 
-If the user starts dragging the mouse anywhere in the docuement other than the resize handles, we cancel the pending citation and return to [Add Citation mode](#add-citation-mode).
+If the user clicks in the document outside the pending citation, we discard it (reverts to [document viewing mode](#document-viewing-mode)). If they drag, or press and hold on a word, anywhere in the document other than the resize handles, we discard it and return to [Add Citation mode](#add-citation-mode).
 
 Similarly, if the user selects a different citation the pending citation is canceled.
 

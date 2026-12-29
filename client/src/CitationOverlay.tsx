@@ -334,8 +334,8 @@ export const CitationOverlay = ({
               "viewer-citation-layer",
               !isSelected && "viewer-citation-unselected",
               selectedCitationLayer && isResizing && "resize-draft",
-              selectedCitationLayer &&
-                ux.mode === ApplicationMode.ResizingCitation &&
+              ((selectedCitationLayer && ux.mode === ApplicationMode.ResizingCitation) ||
+                (draftLayer && isSelecting)) &&
                 "resize-dragging",
             ].filter(Boolean).join(" ")}
             style={{
@@ -423,7 +423,7 @@ export const CitationOverlay = ({
               </div>
             )}
             {showControls &&
-              ((draftLayer && isPending) || isResizing || canResizeCitation(citation)) &&
+              (draftLayer || isResizing || canResizeCitation(citation)) &&
               polygons.length > 0 &&
               citationResizeHandles({
                 polygons,

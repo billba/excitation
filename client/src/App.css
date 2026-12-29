@@ -506,16 +506,29 @@ h1 {
 
 .viewer-citation-unselected {
   z-index: 900;
-
-  .highlight-svg.outline-only .citation-area-highlight {
-    pointer-events: auto;
-    cursor: pointer;
-  }
 }
 
-/* Let the pointer reach outlines that the selected citation covers. */
-.viewer-citation-layer:not(.viewer-citation-unselected) .highlight-svg .citation-area-highlight {
-  pointer-events: none;
+/* Set from the click target, so covered outlines behave like any other. */
+#viewer-viewport {
+  &[data-cursor="text"] .viewer-page-slot {
+    cursor: text;
+  }
+
+  &[data-cursor="pointer"] .viewer-page-slot {
+    cursor: pointer;
+  }
+
+  &[data-cursor="default"] .viewer-page-slot {
+    cursor: default;
+  }
+
+  .highlight-svg .citation-area-highlight {
+    cursor: inherit;
+  }
+
+  #floater {
+    cursor: default;
+  }
 }
 
 .highlight-svg {
@@ -739,7 +752,7 @@ h1 {
 
 body:has(.resize-dragging),
 body:has(.resize-dragging) * {
-  cursor: nwse-resize !important;
+  cursor: text !important;
 }
 
 #start-resize {

@@ -3,6 +3,7 @@ import { Document, Page } from "react-pdf";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import type { Point } from "./di";
 import { CitationOverlay } from "./CitationOverlay";
+import { hasWordAt } from "./DocumentIntelligence";
 import { useAppState } from "./State";
 import { asyncHelpers } from "./state/async";
 import {
@@ -39,9 +40,16 @@ type PageLayout = {
 type SelectionStart = {
   pageNumber: number;
   point: Point;
+  client: { x: number; y: number };
   // The citation that a click, as opposed to a drag, will choose.
   citationId?: string;
+  holdTimer?: ReturnType<typeof setTimeout>;
 };
+
+// Screen pixels the pointer must travel for a press to become a drag.
+const dragThreshold = 3;
+// How long a press on a word takes to start a new citation there.
+const holdDelay = 200;
 
 function pageNumberFromTarget(target: EventTarget | null): number | undefined {
   const element = target as Element | null;
@@ -515,12 +523,29 @@ export function Viewer() {
     return () => scrollRoot.removeEventListener("scroll", handleScroll);
   });
 
+  const cancelHold = () => clearTimeout(selectionStartRef.current?.holdTimer);
+
   const handleMouseLeave = () => {
+    cancelHold();
     pointerRef.current = undefined;
     setPreview(undefined);
   };
 
+  const beginSelection = (selectionStart: SelectionStart, end: Point) => {
+    cancelHold();
+    selectionStart.citationId = undefined;
+    setPreview(undefined);
+    dispatch({
+      type: "setSelectionStart",
+      documentId: documentId!,
+      pageNumber: selectionStart.pageNumber,
+      start: selectionStart.point,
+      end,
+    });
+  };
+
   const handleMouseDown = (event: React.MouseEvent<HTMLDivElement>) => {
+    cancelHold();
     selectionStartRef.current = undefined;
     if (!sourceInteractionsEnabled ||
       (mode === ApplicationMode.PendingCitation && asyncing)) {
@@ -532,11 +557,12 @@ export function Viewer() {
     const point = getPagePoint(page, event.clientX, event.clientY, true);
     if (!point) return;
 
+    const client = { x: event.clientX, y: event.clientY };
     const citationId = citationIdAt(page, point);
     // Over a citation, wait for mouseup or movement to tell a click from a drag.
     if (citationId !== undefined &&
       !(isResizeMode(state.ux) && state.ux.citationId === citationId)) {
-      selectionStartRef.current = { pageNumber: page, point, citationId };
+      selectionStartRef.current = { pageNumber: page, point, client, citationId };
       return;
     }
 
@@ -559,7 +585,15 @@ export function Viewer() {
       dispatch({ type: "selectCitation" });
     }
 
-    selectionStartRef.current = { pageNumber: page, point };
+    const selectionStart: SelectionStart = { pageNumber: page, point, client };
+    selectionStartRef.current = selectionStart;
+    if (!event.button && !event.ctrlKey && hasWordAt(document!.di, page, point)) {
+      selectionStart.holdTimer = setTimeout(() => {
+        if (selectionStartRef.current === selectionStart) {
+          beginSelection(selectionStart, point);
+        }
+      }, holdDelay);
+    }
   };
 
   const handleMouseMove = (event: React.MouseEvent<HTMLDivElement>) => {
@@ -582,22 +616,17 @@ export function Viewer() {
     );
     if (!point) return;
     if (
-      Math.abs(selectionStart.point.x - point.x) > 0.1 ||
-      Math.abs(selectionStart.point.y - point.y) > 0.1
+      Math.hypot(
+        event.clientX - selectionStart.client.x,
+        event.clientY - selectionStart.client.y
+      ) > dragThreshold
     ) {
-      selectionStart.citationId = undefined;
-      setPreview(undefined);
-      dispatch({
-        type: "setSelectionStart",
-        documentId: documentId!,
-        pageNumber: selectionStart.pageNumber,
-        start: selectionStart.point,
-        end: point,
-      });
+      beginSelection(selectionStart, point);
     }
   };
 
   const handleMouseUp = () => {
+    cancelHold();
     const start = selectionStartRef.current;
     selectionStartRef.current = undefined;
     if (mode === ApplicationMode.SelectingNewCitation) {
@@ -610,6 +639,8 @@ export function Viewer() {
         citationId: start.citationId,
         pageNumber: start.pageNumber,
       });
+    } else if (start && mode === ApplicationMode.PendingCitation) {
+      dispatch({ type: "discardPendingCitation" });
     }
   };
 
@@ -680,9 +711,21 @@ export function Viewer() {
     return <div>Select a document to view its PDF</div>;
   }
 
+  // previewCitationId tracks what a click under the pointer would choose.
+  const hovered = viewerState.previewCitationId;
+  const cursor = !sourceInteractionsEnabled
+    ? undefined
+    : hovered === undefined
+      ? "text"
+      : hovered === "pending" ||
+        (hasCitationContext(state.ux) && hovered === state.ux.citationId)
+        ? "default"
+        : "pointer";
+
   return (
     <div
       id="viewer-viewport"
+      data-cursor={cursor}
       ref={viewerRef}
       onMouseDown={handleMouseDown}
       onMouseMove={handleMouseMove}

@@ -196,6 +196,11 @@ export function resizeCitationEndpoints(
   };
 }
 
+export function hasWordAt(di: DocIntResponse, pageNumber: number, point: Point): boolean {
+  return !!di.analyzeResult.pages[pageNumber - 1]?.words.some(({ polygon }) =>
+    comparePointToPolygon(point, toPolygon4(polygon)) === 0);
+}
+
 export function getSelectionDetails(
   di: DocIntResponse,
   pageNumber: number,

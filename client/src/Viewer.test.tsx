@@ -1215,7 +1215,8 @@ describe("pending citations", () => {
     expect(findElement(existingLayer, element => element.props.className.includes("highlight-svg"))?.props.polygons)
       .toEqual([bounds[0].polygon]);
     expect(findElement(overlay, element => element.props.id === "floater")).toBeUndefined();
-    expect(findElement(overlay, element => element.props.id === "start-resize")).toBeUndefined();
+    expect(findElement(overlay, element => element.props.id === "start-resize")).toBeDefined();
+    expect(draftLayer?.props.className).toContain("resize-dragging");
   });
 
   it("deletes a pending citation without deleting a saved citation", () => {
@@ -1467,13 +1468,29 @@ describe("pending citations", () => {
     expect(loadedState().ux.mode).toBe(ApplicationMode.PendingCitation);
   });
 
-  it("preserves the draft on a click and on empty sidebar selection", () => {
-    draft();
-    renderViewer().props.onMouseDown(mouse(300, 300));
-    renderViewer().props.onMouseMove(mouse(303, 303));
+  it("starts a citation after holding on a word, but not after a quick click", () => {
+    vi.useFakeTimers();
+    store.set(stateAtom, { type: "selectCitation" });
+    renderViewer().props.onMouseDown(mouse(86, 86));
     renderViewer().props.onMouseUp();
+    vi.runAllTimers();
+    expect(loadedState().ux.mode).toBe(ApplicationMode.ViewingDocument);
+    renderViewer().props.onMouseDown(mouse(86, 86));
+    vi.advanceTimersByTime(200);
+    expect(loadedState().ux.mode).toBe(ApplicationMode.SelectingNewCitation);
+    renderViewer().props.onMouseUp();
+    expect(loadedState().ux.mode).toBe(ApplicationMode.PendingCitation);
+    vi.useRealTimers();
+  });
+
+  it("discards the draft on a click, but not on empty sidebar selection", () => {
+    draft();
     store.set(stateAtom, { type: "selectCitation" });
     expect(loadedState().ux.mode).toBe(ApplicationMode.PendingCitation);
+    renderViewer().props.onMouseDown(mouse(300, 300));
+    renderViewer().props.onMouseMove(mouse(302, 302));
+    renderViewer().props.onMouseUp();
+    expect(loadedState().ux.mode).toBe(ApplicationMode.ViewingDocument);
   });
 
   it("discards a draft when leaving the question or changing document pages", () => {
