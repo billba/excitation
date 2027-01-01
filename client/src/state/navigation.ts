@@ -67,13 +67,11 @@ export function requestControlsReveal(
   pageNumber: number,
   citationId: string
 ) {
-  state.viewer.sourceReveal = {
-    revision: (state.viewer.sourceReveal?.revision ?? 0) + 1,
-    documentId,
-    pageNumber,
-    citationId,
-    controlsOnly: true,
-  };
+  const previousRevision = state.viewer.sourceReveal?.revision;
+  requestSourceReveal(state, documentId, pageNumber, citationId);
+  if (state.viewer.sourceReveal && state.viewer.sourceReveal.revision !== previousRevision) {
+    state.viewer.sourceReveal.controlsOnly = true;
+  }
 }
 
 function pageCountFor(state: LoadedState, documentId: number): number {
