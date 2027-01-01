@@ -574,7 +574,8 @@ export function Viewer() {
       if (page !== uxPageNumber) return;
       const bounds = state.ux.currentBounds;
       if (
-        bounds.some(({ polygon }) =>
+        bounds.some(({ pageNumber, polygon }) =>
+          pageNumber === page &&
           point.x >= polygon[0] &&
           point.y >= polygon[1] &&
           point.x <= polygon[4] &&
