@@ -591,7 +591,15 @@ export function Viewer() {
     // Over a citation, wait for mouseup or movement to tell a click from a drag.
     if (citationId !== undefined &&
       !(isResizeMode(state.ux) && state.ux.citationId === citationId && page === uxPageNumber)) {
-      selectionStartRef.current = { pageNumber: page, point, client, citationId };
+      const selectionStart: SelectionStart = { pageNumber: page, point, client, citationId };
+      selectionStartRef.current = selectionStart;
+      if (!event.button && !event.ctrlKey && hasWordAt(document!.di, page, point)) {
+        selectionStart.holdTimer = setTimeout(() => {
+          if (selectionStartRef.current === selectionStart) {
+            beginSelection(selectionStart, point);
+          }
+        }, holdDelay);
+      }
       return;
     }
 
