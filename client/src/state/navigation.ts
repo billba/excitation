@@ -1,4 +1,4 @@
-import { getCitation, getCitationPassages, getDocument, hasCitationContext, hasDocumentContext, getDocumentId, getPageNumber, isResizeMode } from "../StateUtils";
+import { getCitation, getCitationPassages, getDocument, hasCitationContext, hasDocumentContext, getDocumentId, getPageNumber, isResizeMode, viewingCitationState } from "../StateUtils";
 import {
   ApplicationMode,
   BaseDocumentModeState,
@@ -218,6 +218,24 @@ function navigateCitationPage(state: LoadedState, direction: -1 | 1, fromPageNum
   );
 }
 
+function clearCitationSelection(state: LoadedState) {
+  if (hasDocumentContext(state.ux)) {
+    state.ux = {
+      mode: ApplicationMode.ViewingDocument,
+      questionIndex: state.ux.questionIndex,
+      documentId: state.ux.documentId,
+      pageNumber: state.ux.pageNumber ?? 1,
+      largeAnswerPanel: state.ux.largeAnswerPanel,
+    };
+  } else {
+    state.ux = {
+      mode: ApplicationMode.Idle,
+      questionIndex: state.ux.questionIndex,
+      largeAnswerPanel: state.ux.largeAnswerPanel,
+    };
+  }
+}
+
 export function selectCitation(
   state: LoadedState,
   citationId?: string,
@@ -228,43 +246,14 @@ export function selectCitation(
   navigation = false
 ) {
   if (citationId == undefined) {
-    if (hasDocumentContext(state.ux)) {
-      state.ux = {
-        mode: ApplicationMode.ViewingDocument,
-        questionIndex: state.ux.questionIndex,
-        documentId: state.ux.documentId,
-        pageNumber: state.ux.pageNumber ?? 1,
-        largeAnswerPanel: state.ux.largeAnswerPanel,
-      };
-    } else {
-      state.ux = {
-        mode: ApplicationMode.Idle,
-        questionIndex: state.ux.questionIndex,
-        largeAnswerPanel: state.ux.largeAnswerPanel,
-      };
-    }
+    clearCitationSelection(state);
     return;
   }
-
   const citation = getCitation(state, citationId)!;
   const passages = passagesFromBounds(citation.bounds);
 
   if (passages.length === 0) {
-    if (hasDocumentContext(state.ux)) {
-      state.ux = {
-        mode: ApplicationMode.ViewingDocument,
-        questionIndex: state.ux.questionIndex,
-        documentId: state.ux.documentId,
-        pageNumber: state.ux.pageNumber ?? 1,
-        largeAnswerPanel: state.ux.largeAnswerPanel,
-      };
-    } else {
-      state.ux = {
-        mode: ApplicationMode.Idle,
-        questionIndex: state.ux.questionIndex,
-        largeAnswerPanel: state.ux.largeAnswerPanel,
-      };
-    }
+    clearCitationSelection(state);
     return;
   }
 
@@ -290,17 +279,14 @@ export function selectCitation(
       ? currentCitation(state, citation.documentId)
       : undefined;
 
-  state.ux = {
-    mode: ApplicationMode.ViewingCitation,
-    questionIndex: state.ux.questionIndex,
-    documentId: citation.documentId,
-    pageNumber: target.pageNumber,
-    citationId: citation.citationId,
-    currentPassagePage: target.pageNumber,
-    largeAnswerPanel: reviewCitations
-      ? undefined
-      : state.ux.largeAnswerPanel,
-  };
+  state.ux = viewingCitationState(
+    {
+      questionIndex: state.ux.questionIndex,
+      largeAnswerPanel: reviewCitations ? undefined : state.ux.largeAnswerPanel,
+    },
+    citation,
+    target.pageNumber
+  );
   if (reveal) {
     const targetReveal = {
       pageNumber: target.pageNumber,
@@ -378,15 +364,11 @@ function selectQuestion(state: LoadedState, questionIndex: number) {
         ? "center"
         : "contextual";
       const origin = currentCitation(state, nextCitation.documentId);
-      state.ux = {
-        mode: ApplicationMode.ViewingCitation,
-        questionIndex,
-        documentId: nextCitation.documentId,
-        pageNumber: passages[0].pageNumber,
-        citationId: nextCitation.citationId,
-        currentPassagePage: passages[0].pageNumber,
-        largeAnswerPanel,
-      };
+      state.ux = viewingCitationState(
+        { questionIndex, largeAnswerPanel },
+        nextCitation,
+        passages[0].pageNumber
+      );
       requestSourceReveal(
         state,
         nextCitation.documentId,

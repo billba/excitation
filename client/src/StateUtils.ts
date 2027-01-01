@@ -1,5 +1,6 @@
 import {
   ApplicationMode,
+  BaseUXState,
   UXState,
   ViewingDocumentModeState,
   ViewingCitationModeState,
@@ -13,6 +14,22 @@ import {
   Review,
 } from "./Types";
 import { passagesFromBounds, type Passage } from "./Passages";
+
+export function viewingCitationState(
+  context: BaseUXState,
+  citation: Citation,
+  pageNumber: number
+): ViewingCitationModeState {
+  return {
+    mode: ApplicationMode.ViewingCitation,
+    questionIndex: context.questionIndex,
+    documentId: citation.documentId,
+    pageNumber,
+    citationId: citation.citationId,
+    currentPassagePage: pageNumber,
+    largeAnswerPanel: context.largeAnswerPanel,
+  };
+}
 
 export function isResizeMode(ux: UXState): ux is ResizingCitationModeState | ResizePendingModeState {
   return ux.mode === ApplicationMode.ResizingCitation || ux.mode === ApplicationMode.ResizePending;

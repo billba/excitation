@@ -9,6 +9,7 @@ import {
   getCitation,
   getDocument,
   isResizeMode,
+  viewingCitationState,
 } from "../StateUtils";
 import {
   boundsAreEqual,
@@ -285,15 +286,7 @@ export function handleResizeAction(
       }
 
       const citation = getCitation(state)!;
-      state.ux = {
-        mode: ApplicationMode.ViewingCitation,
-        questionIndex: state.ux.questionIndex,
-        largeAnswerPanel: state.ux.largeAnswerPanel,
-        documentId: state.ux.documentId,
-        pageNumber: state.ux.pageNumber,
-        citationId: citation.citationId,
-        currentPassagePage: state.ux.pageNumber,
-      };
+      state.ux = viewingCitationState(state.ux, citation, state.ux.pageNumber);
       break;
     }
 

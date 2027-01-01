@@ -651,6 +651,15 @@ describe("pending citations", () => {
     expect(loadedState().viewer.sourceReveal).toMatchObject({
       kind: "initial", citationId: citation.citationId, pageNumber: 1,
     });
+    expect(loadedState().ux).toEqual({
+      mode: ApplicationMode.ViewingCitation,
+      questionIndex: 0,
+      documentId: citation.documentId,
+      pageNumber: 1,
+      citationId: citation.citationId,
+      currentPassagePage: 1,
+      largeAnswerPanel: undefined,
+    });
     setPdfMetadata(store, thirdPageDocument);
     store.set(stateAtom, { type: "selectCitation", citationId: citation.citationId });
 
@@ -1222,15 +1231,32 @@ describe("pending citations", () => {
         metadata: { formId: 1, formName: "test", templateName: "test" },
         questions: [
           { questionId: 1, text: "First", citations: [citation("source", 4)] },
-          { questionId: 2, text: "Second", citations: [citation("target", 1)] },
+          { questionId: 2, text: "Second", answer: "Answer", citations: [citation("target", 1)] },
         ],
       },
     });
     setPdfMetadata(store, doc);
+    const origin = getCitationPassages(loadedState());
     store.set(stateAtom, { type: "nextQuestion" });
+    expect(loadedState().ux).toEqual({
+      mode: ApplicationMode.ViewingCitation,
+      questionIndex: 1,
+      documentId: 1,
+      pageNumber: 1,
+      citationId: "target",
+      currentPassagePage: 1,
+      largeAnswerPanel: true,
+    });
     expect(loadedState().viewer.sourceReveal).toMatchObject({
       kind: "citation", citationId: "target", passageDirection: -1,
+      placement: "contextual", origin,
     });
+    store.set(stateAtom, { type: "selectCitation" });
+    store.set(stateAtom, { type: "selectCitation", citationId: "target" });
+    expect(loadedState().ux.largeAnswerPanel).toBe(true);
+    store.set(stateAtom, { type: "selectCitation" });
+    store.set(stateAtom, { type: "selectCitation", citationId: "target", reviewCitation: true });
+    expect(loadedState().ux.largeAnswerPanel).toBeUndefined();
   });
 
   it("shows the top of the page when browsing to a cited page", () => {
@@ -1476,6 +1502,16 @@ describe("pending citations", () => {
         expect(state.questions[0].citations[0].bounds).toEqual(originalBounds);
         send({ type: "cancelResize" });
         expect(getCitationPassages(loaded())).toEqual(savedPassages);
+        expect(loaded().ux).toEqual({
+          mode: ApplicationMode.ViewingCitation,
+          questionIndex: state.ux.questionIndex,
+          documentId: original.documentId,
+          pageNumber: state.ux.pageNumber,
+          citationId: original.citationId,
+          currentPassagePage: state.ux.pageNumber,
+          largeAnswerPanel: state.ux.largeAnswerPanel,
+        });
+        expect(loaded().viewer).toBe(state.viewer);
       });
 
       it("keeps a fixed opposite endpoint across repeated and alternate multi-polygon drags", () => {

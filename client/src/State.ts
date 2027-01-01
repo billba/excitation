@@ -6,6 +6,7 @@ import {
   type Action,
   ApplicationMode,
   AsyncErrorState,
+  BaseUXState,
   Event,
   Form,
   FormDocument,
@@ -18,7 +19,7 @@ import {
   ViewerPageGeometry,
   ViewerState,
 } from "./Types";
-import { getDocument, hasCitationContext, hasDocumentContext, isResizeMode } from "./StateUtils";
+import { getDocument, hasCitationContext, hasDocumentContext, isResizeMode, viewingCitationState } from "./StateUtils";
 import { passagesFromBounds } from "./Passages";
 import { loadFormData } from "./DocumentIntelligence";
 import {
@@ -118,35 +119,21 @@ function initialUXState(
   questionIndex: number,
   { citations, answer }: Question
 ): UXState {
-  if (citations.length === 0) {
-    return {
-      questionIndex,
-      mode: ApplicationMode.Idle,
-      largeAnswerPanel: answer === undefined ? undefined : true,
-    };
-  }
-
+  const context: BaseUXState = {
+    questionIndex,
+    largeAnswerPanel: answer === undefined ? undefined : true,
+  };
   const citation = findNextUnreviewedCitation(citations);
 
   if (!citation) {
     return {
-      largeAnswerPanel: answer === undefined ? undefined : true,
-      questionIndex,
+      ...context,
       mode: ApplicationMode.Idle,
     };
   }
 
-  const passages = passagesFromBounds(citation.bounds);
-
-  return {
-    questionIndex,
-    mode: ApplicationMode.ViewingCitation,
-    documentId: citation.documentId,
-    pageNumber: passages[0]?.pageNumber ?? 1,
-    citationId: citation.citationId,
-    currentPassagePage: passages[0]?.pageNumber ?? 1,
-    largeAnswerPanel: answer === undefined ? undefined : true,
-  };
+  const firstPage = passagesFromBounds(citation.bounds)[0]?.pageNumber ?? 1;
+  return viewingCitationState(context, citation, firstPage);
 }
 
 export function appReducer(prevState: State, action: Action): State {
