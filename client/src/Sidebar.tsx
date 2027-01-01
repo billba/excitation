@@ -223,6 +223,7 @@ const SidebarDocument = ({
               })}
               citationId={citationId}
               onKeyDown={event => {
+                if (event.altKey || event.ctrlKey || event.metaKey) return;
                 if (event.key === "Enter") {
                   event.preventDefault();
                   dispatch({ type: "selectCitation", citationId, pageNumber: firstPage });
