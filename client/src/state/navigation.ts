@@ -231,8 +231,13 @@ export function selectCitation(
   }
 
   // The page to show, such as the one the user clicked.
+  const requestedPage = pageNumber ?? (
+    hasCitationContext(state.ux) && state.ux.citationId === citationId
+      ? state.ux.currentPassagePage
+      : undefined
+  );
   const target =
-    citationHighlights.find(h => h.pageNumber === pageNumber) ?? citationHighlights[0];
+    citationHighlights.find(h => h.pageNumber === requestedPage) ?? citationHighlights[0];
 
   state.ux = {
     mode: ApplicationMode.ViewingCitation,
