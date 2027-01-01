@@ -16,10 +16,11 @@ import { IconButton } from "./IconButton";
 import { useAppStateValue, useDispatchAppState } from "./State";
 import { LoadedState, Review, ApplicationMode, ResizeHandle } from "./Types";
 import type { CitationTransform } from "./viewerGeometry";
-import { isValidCitationPolygon, validCitationPolygonsForPage } from "./viewerGeometry";
-import { canResizeCitation, getCitation, hasCitationContext, hasDocumentContext, isResizeMode } from "./StateUtils";
+import { validCitationPolygonsForPage } from "./viewerGeometry";
+import { canResizeCitation, getCitation, getCitationPassages, hasCitationContext, hasDocumentContext, isResizeMode } from "./StateUtils";
 import { HighlightSvg } from "./HighlightSvg";
-import { citationHighlightsFor, isCitationModified } from "./state/citations";
+import { isCitationModified } from "./state/citations";
+import { neighboringPassage } from "./Passages";
 
 interface CitationActionProps {
   ariaLabel?: string;
@@ -287,9 +288,7 @@ export const CitationOverlay = ({
       const isSelected = candidate.citationId === selectedCitationId && !discardsResize;
       const polygons = isSelected
         ? selectedPolygons
-        : citationHighlightsFor(candidate)
-            .find(highlight => highlight.pageNumber === pageNumber)?.polygons
-            .filter(isValidCitationPolygon) ?? [];
+        : validCitationPolygonsForPage(candidate.bounds, pageNumber);
       return polygons.length > 0
         ? [{ citationId: candidate.citationId, review: candidate.review, polygons, isSelected }]
         : [];
@@ -303,10 +302,9 @@ export const CitationOverlay = ({
     });
   }
 
-  const selectedHighlights = citation ? citationHighlightsFor(citation) : [];
-  const selectedPageNumbers = selectedHighlights.map(({ pageNumber }) => pageNumber);
-  const citationPrev = selectedPageNumbers.some(number => number < pageNumber);
-  const citationNext = selectedPageNumbers.some(number => number > pageNumber);
+  const selectedPassages = citation ? getCitationPassages(state) : [];
+  const citationPrev = neighboringPassage(selectedPassages, pageNumber, -1);
+  const citationNext = neighboringPassage(selectedPassages, pageNumber, 1);
   const reviewCitation = (review: Review) => citation &&
     dispatchUnlessAsyncing({
       type: "reviewCitation",
@@ -495,8 +493,8 @@ export const CitationOverlay = ({
                 polygons,
                 scaleX: transform.scaleX,
                 scaleY: transform.scaleY,
-                showStart: draftLayer || pageNumber === selectedPageNumbers[0],
-                showEnd: draftLayer || pageNumber === selectedPageNumbers[selectedPageNumbers.length - 1],
+                showStart: draftLayer || pageNumber === selectedPassages[0]?.pageNumber,
+                showEnd: draftLayer || pageNumber === selectedPassages[selectedPassages.length - 1]?.pageNumber,
                 onSelectHandle: handle =>
                   dispatchUnlessAsyncing({ type: "selectResizeHandle", handle }),
               })}

@@ -12,6 +12,7 @@ import {
   Citation,
   Review,
 } from "./Types";
+import { passagesFromBounds, type Passage } from "./Passages";
 
 export function isResizeMode(ux: UXState): ux is ResizingCitationModeState | ResizePendingModeState {
   return ux.mode === ApplicationMode.ResizingCitation || ux.mode === ApplicationMode.ResizePending;
@@ -72,4 +73,14 @@ export function getCitation(state: LoadedState, citationId?: string): Citation |
   citationId = citationId ?? (hasCitationContext(ux) ? ux.citationId : undefined);
   
   return questions[ux.questionIndex].citations.find(c => c.citationId === citationId);
+}
+
+export function getCitationPassages(state: LoadedState, citationId?: string): Passage[] {
+  const citation = getCitation(state, citationId);
+  const { ux } = state;
+  return passagesFromBounds(
+    isResizeMode(ux) && ux.citationId === citation?.citationId
+      ? ux.currentBounds
+      : citation?.bounds
+  );
 }

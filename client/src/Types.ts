@@ -1,4 +1,5 @@
 import { Bounds, DocIntResponse, Point } from "./di";
+import type { Passage } from "./Passages";
 import type { FormAction, ViewerAction } from "./State";
 import type { AnswerAction } from "./state/answers";
 import type { AsyncAction } from "./state/async";
@@ -52,11 +53,6 @@ export type AsyncState =
   | AsyncLoadingState
   | AsyncErrorState;
 
-export interface CitationHighlight {
-  pageNumber: number;
-  polygons: number[][];
-}
-
 export enum FormStatus {
   None,
   Loading,
@@ -106,7 +102,6 @@ export interface ViewingDocumentModeState extends BaseDocumentModeState {
 // Base citation state shared by citation-related modes
 export interface BaseCitationModeState extends BaseDocumentModeState {
   citationId: string;
-  citationHighlights: CitationHighlight[];
   currentPassagePage: number;
 }
 
@@ -222,7 +217,7 @@ export interface ViewerState {
     centerOnReveal?: boolean;
     citationSelection?: boolean;
     // The citation or passage being left, if it is in the same document.
-    origin?: CitationHighlight[];
+    origin?: Passage[];
     // Scroll only as far as needed to show the citation's controls.
     controlsOnly?: boolean;
   };

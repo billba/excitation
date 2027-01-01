@@ -18,10 +18,10 @@ import {
   ViewerState,
 } from "./Types";
 import { getDocument, hasCitationContext, hasDocumentContext, isResizeMode } from "./StateUtils";
+import { passagesFromBounds } from "./Passages";
 import { loadFormData } from "./DocumentIntelligence";
 import {
   citationBaseline,
-  citationHighlightsFor,
   findNextUnreviewedCitation,
 } from "./state/citations";
 import {
@@ -135,16 +135,15 @@ function initialUXState(
     };
   }
 
-  const citationHighlights = citationHighlightsFor(citation);
+  const passages = passagesFromBounds(citation.bounds);
 
   return {
     questionIndex,
     mode: ApplicationMode.ViewingCitation,
     documentId: citation.documentId,
-    pageNumber: citationHighlights[0]?.pageNumber ?? 1,
+    pageNumber: passages[0]?.pageNumber ?? 1,
     citationId: citation.citationId,
-    citationHighlights,
-    currentPassagePage: citationHighlights[0]?.pageNumber ?? 1,
+    currentPassagePage: passages[0]?.pageNumber ?? 1,
     largeAnswerPanel: answer === undefined ? undefined : true,
   };
 }
@@ -211,8 +210,12 @@ export function appReducer(prevState: State, action: Action): State {
                     pageNumber: ux.pageNumber,
                     citationId: hasCitationContext(ux) ? ux.citationId : undefined,
                     polygons: hasCitationContext(ux)
-                      ? ux.citationHighlights.find(highlight =>
-                          highlight.pageNumber === ux.pageNumber
+                      ? passagesFromBounds(
+                          questions[questionIndex].citations.find(citation =>
+                            citation.citationId === ux.citationId
+                          )?.bounds
+                        ).find(passage =>
+                          passage.pageNumber === ux.pageNumber
                         )?.polygons
                       : undefined,
                   }

@@ -4,6 +4,9 @@ import { useEffect, useRef, useState, type MouseEvent, type ReactElement, isVali
 import { Viewer } from "./Viewer";
 import { CitationOverlay } from "./CitationOverlay";
 import { Sidebar } from "./Sidebar";
+import { ApprovedCitations } from "./ApprovedCitations";
+import { getCitationPassages } from "./StateUtils";
+import { passagesFromBounds } from "./Passages";
 import { appReducer, stateAtom, useAppState, useAppStateValue, useAsyncStateMachine, useDispatchAppState } from "./State";
 import { ApplicationMode, FormStatus, Review, ResizeHandle, type Action, type Citation, type FormDocument, type State } from "./Types";
 
@@ -304,6 +307,31 @@ describe("pending citations", () => {
     expect(loadedState().ux).toMatchObject({
       mode: ApplicationMode.ViewingDocument, documentId: 3, pageNumber: 1,
     });
+  });
+
+  it("uses the derived numeric page range for approved citations", () => {
+    const { metadata, questions } = loadedState();
+    store = createStore();
+    store.set(stateAtom, { type: "loadForm" });
+    store.set(stateAtom, {
+      type: "loadFormSuccess", questionIndex: 0, docs: [{ ...doc, pages: 10 }],
+      form: {
+        metadata,
+        questions: [{
+          ...questions[0],
+          citations: [{
+            citationId: "approved", documentId: 1, excerpt: "approved",
+            review: Review.Approved,
+            bounds: [10, 2].map(pageNumber => ({ ...bounds[0], pageNumber })),
+          }],
+        }],
+      },
+    });
+    updateHooks();
+    const tree = ApprovedCitations({ answer: undefined, addExcerptToAnswer: vi.fn() });
+    const pageLink = findElement(tree, element =>
+      element.type === "span" && element.props.className === "action");
+    expect(pageLink?.props.children).toContain("Pages 2-10");
   });
 
   it("renders every active-question citation on its page with selected-only controls", () => {
@@ -1415,6 +1443,20 @@ describe("pending citations", () => {
         load();
       });
 
+      it("derives the selected passages from a resize draft without changing saved bounds", () => {
+        const savedPassages = passagesFromBounds(originalBounds);
+        expect(getCitationPassages(loaded())).toEqual(savedPassages);
+        pending();
+        const state = loaded();
+        if (state.ux.mode !== ApplicationMode.ResizePending) throw new Error("No resize draft");
+        const draftPassages = passagesFromBounds(state.ux.currentBounds);
+        expect(draftPassages).not.toEqual(savedPassages);
+        expect(getCitationPassages(state)).toEqual(draftPassages);
+        expect(state.questions[0].citations[0].bounds).toEqual(originalBounds);
+        send({ type: "cancelResize" });
+        expect(getCitationPassages(loaded())).toEqual(savedPassages);
+      });
+
       it("keeps a fixed opposite endpoint across repeated and alternate multi-polygon drags", () => {
         expect(loaded().questions[0].citations[0].baseline).toEqual(originalWithBaseline.baseline);
         expect(original.baseline).toBeUndefined();
@@ -2007,8 +2049,8 @@ describe("pending citations", () => {
         });
         expect(loaded().ux).toMatchObject({
           mode: ApplicationMode.ViewingCitation, citationId: "saved", documentId: 1,
-          citationHighlights: [{ pageNumber: 1, polygons: body[0].bounds.map((bound: { polygon: number[] }) => bound.polygon) }],
         });
+        expect(getCitationPassages(loaded())).toEqual(passagesFromBounds(body[0].bounds));
         vi.unstubAllGlobals();
       });
 

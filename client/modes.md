@@ -33,7 +33,7 @@ In all these submodes, the user sees a given question. In general the user can r
 
 ### Review mode
 
-The user sees all citations for the given question, and the document viewer, which is either empty or shows one page from a given document.
+The user sees all citations for the given question, and the document viewer, which is either empty or continuously scrolls through a given document.
 
 The various submodes allow the user to view, review, edit, and resize citations, peruse the documents, and create new citations.
 
@@ -88,11 +88,11 @@ Whenever a citation is selected in the list we are in one of the citation modes
 
 ###### A Citation is being viewed
 
-The user has selected a citation from the citation list. Every citation has a document and a page range. The viewer shows a page from that document from within the indicated range, and highlights in the viewer the part of the citation present on that page.
+The user has selected a citation from the citation list. Every located citation has a document and a page range. Its portion on each cited page is a passage, derived from its bounds rather than stored separately. The viewer highlights all its passages, with controls on the current passage. The viewport page and current passage can differ while browsing.
 
 From here a user could choose to edit the text of the current citation, [resize its bounds](#resize-citation-modes), select a different citation, or enter [Add Citation mode](#add-citation-mode).
 
-Selecting an unreviewed single-page citation shows resize handles at its start and end, without requiring the mouse to hover over it. Approved, rejected, and multi-page citations have no resize handles. A reviewed single-page citation must first be unreviewed before it can be resized.
+Selecting an unreviewed citation with valid bounds shows resize handles at its start and end, without requiring the mouse to hover over it. For multi-page citations, these handles appear only on the first and last passages, respectively, when that passage is current. A reviewed citation must first be unreviewed before it can be resized.
 
 If the citation has already been accepted or rejected, the current review status is shown. The user can "unreview" the citation. Hovering over its Accept or Reject status button previews the unreviewed blue outline; moving away restores the current review color without changing review status.
 
@@ -104,9 +104,9 @@ If an accepted resize of a loaded citation is unreviewed and differs from its se
 
 ###### Resize citation modes
 
-These modes apply only to existing saved, unreviewed, single-page citations, not to an unsaved Pending Citation.
+These modes apply to existing saved, unreviewed citations. An unsaved Pending Citation instead returns to Add Citation mode when resized.
 
-**Resizing Citation** is the active drag of either endpoint handle. Only the proposed bounds are outlined, and controls are hidden during the drag. The opposite endpoint stays fixed for each drag, and selection snaps to words on the cited page. Anchors use the first and last covered words in reading order, not bounding-box corners, so multiline citations retain the opposite endpoint.
+**Resizing Citation** is the active drag of either endpoint handle. Only the proposed bounds are outlined, and controls are hidden during the drag. The opposite endpoint stays fixed for each drag, and selection snaps to words on the cited page. Anchors use the first and last covered words in reading order, not bounding-box corners, so multiline citations retain the opposite endpoint. For multi-page citations, resizing replaces only the first or last passage's bounds, keeping the other passages unchanged.
 
 For a loaded citation, the selection must retain at least one document word covered by its session baseline. Dragging beyond that limit stops at the nearest valid word, even across multiple accepted resizes. The word is identified by its position in the document, not by matching excerpt text. Reloading establishes a new baseline. Citations added during the current session have no such restriction.
 
@@ -123,7 +123,7 @@ The user can:
 * revert a loaded citation to its session baseline, saving it if necessary and leaving it unreviewed
 * delete a user-added citation, discarding the proposal and deleting the saved citation
 
-Selecting outside the citation, choosing another citation/document/question, navigating to another page, or beginning a new citation discards the proposal without a request. Reverting a loaded citation also requires no request if the saved citation already matches its baseline. Staying on the cited page or clicking inside the original/proposed citation does not discard the proposal.
+Choosing another citation, document, or question, or beginning a new citation discards the proposal without a request. A multi-page resize draft is retained while browsing pages or moving between its passages; a single-page draft is discarded when navigating away from its page. Passage navigation is disabled during an active resize drag. Reverting a loaded citation also requires no request if the saved citation already matches its baseline. Staying on the cited page or clicking inside the original/proposed citation does not discard the proposal.
 
 Approval and baseline revert each send one combined update when needed; deletion sends a delete request. These operations block conflicting actions until they finish, and the saved citation changes only on success. A failure displays the server's reason and retains Resize Pending; Retry resends the same request, while the error Revert restores the editable proposal.
 

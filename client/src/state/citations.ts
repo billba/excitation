@@ -1,11 +1,11 @@
 import {
   Citation,
   CitationBaseline,
-  CitationHighlight,
   Review,
 } from "../Types";
 import { boundsAreEqual } from "../DocumentIntelligence";
 import { sortBy } from "../Utility";
+import { passagePageRange, passagesFromBounds } from "../Passages";
 
 export function citationBaseline(citation: Citation): CitationBaseline | undefined {
   if (!citation.bounds) return undefined;
@@ -21,32 +21,13 @@ export function isCitationModified(citation: Citation) {
     citation.excerpt !== baseline.excerpt);
 }
 
-const sortCitationHighlight = sortBy(
-  (a: CitationHighlight) => a.pageNumber * 1000
-);
-
-export const citationHighlightsFor = (citation?: Citation) => {
-  const bounds = citation?.bounds ?? [];
-
-  return [...new Set(bounds.map(({ pageNumber }) => pageNumber))]
-    .map<CitationHighlight>((pageNumber) => ({
-      pageNumber,
-      polygons: bounds
-        .filter((bounds) => bounds.pageNumber === pageNumber)
-        .map(({ polygon }) => polygon),
-    }))
-    .sort(sortCitationHighlight);
-};
-
 const sortUnreviewedCitations = (documentId?: number, pageNumber?: number) =>
   sortBy((citation: Citation) => {
     if (!citation.bounds) return Number.MAX_SAFE_INTEGER;
 
-    const highlights = citationHighlightsFor(citation);
-    const firstPage = highlights.length ? highlights[0].pageNumber : 1000;
-    const lastPage = highlights.length
-      ? highlights[highlights.length - 1].pageNumber
-      : 1000;
+    const range = passagePageRange(passagesFromBounds(citation.bounds));
+    const firstPage = range?.firstPage ?? 1000;
+    const lastPage = range?.lastPage ?? 1000;
 
     return documentId === citation.documentId &&
       pageNumber! >= firstPage &&

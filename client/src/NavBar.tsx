@@ -5,10 +5,11 @@ import {
   TriangleRightFilled,
 } from "@fluentui/react-icons";
 import { LoadedState,  } from "./Types";
-import { hasCitationContext, getDocumentId, getPageNumber } from "./StateUtils";
+import { hasCitationContext, getCitationPassages, getDocumentId, getPageNumber } from "./StateUtils";
 
 export const NavBar = () => {  
-  const { ux, viewer } = useAppStateValue() as LoadedState;
+  const state = useAppStateValue() as LoadedState;
+  const { ux, viewer } = state;
   const docFromId = useDocFromId();
 
   const { isError } = useAsyncHelper();
@@ -31,7 +32,7 @@ export const NavBar = () => {
     ? viewer.pdfPageCount
     : docFromId[documentId].pages;
 
-  const citationHighlights = hasCitationContext(ux) ? ux.citationHighlights : [];
+  const passages = hasCitationContext(ux) ? getCitationPassages(state) : [];
   const enablePrev = !isError && pageNumber !== 1 || undefined;
   const enableNext = !isError && pageNumber !== pages || undefined;
 
@@ -52,7 +53,7 @@ export const NavBar = () => {
             className={`navbar-icon icon ${enableNext ? "enabled" : "disabled"}`}
             onClick={enableNext && dispatchUnlessError({ type: "nextPage" })}
           />
-          {hasCitationContext(ux) && citationHighlights.length === 0 && (
+          {hasCitationContext(ux) && passages.length === 0 && (
             <span className="selected">Unable to locate citation</span>
           )}
         </div>

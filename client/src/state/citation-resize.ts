@@ -19,20 +19,10 @@ import {
   resizeCitationSummary,
   resizeRetainsBaseline,
 } from "../DocumentIntelligence";
-import { citationHighlightsFor, isCitationModified } from "./citations";
+import { isCitationModified } from "./citations";
 import { asyncHelpers, setAsync } from "./async";
 import { requestControlsReveal, reselectCitation } from "./navigation";
-import type { Bounds } from "../di";
-
-function replacePassage(bounds: Bounds[], pageNumber: number, replacement: Bounds[]): Bounds[] {
-  let inserted = false;
-  return bounds.flatMap(bound => {
-    if (bound.pageNumber !== pageNumber) return [bound];
-    if (inserted) return [];
-    inserted = true;
-    return replacement;
-  });
-}
+import { passagePageRange, passagesFromBounds, replacePassageBounds } from "../Passages";
 
 export type ResizeAction =
   | { type: "enterResizingCitationMode"; handle?: ResizeHandle }
@@ -90,10 +80,15 @@ export function handleResizeAction(
       const currentBounds = isResizeMode(ux)
         ? ux.currentBounds
         : citation!.bounds!;
-      const pages = [...new Set(currentBounds.map(bound => bound.pageNumber))].sort((a, b) => a - b);
+      const passages = passagesFromBounds(currentBounds);
+      const range = passagePageRange(passages);
+      if (!range) {
+        console.warn("Cannot resize: citation has no passages");
+        return;
+      }
       const handle = action.handle ?? ResizeHandle.End;
-      if (pages.length > 1 &&
-        (ux.pageNumber !== (handle === ResizeHandle.Start ? pages[0] : pages[pages.length - 1]) ||
+      if (passages.length > 1 &&
+        (ux.pageNumber !== (handle === ResizeHandle.Start ? range.firstPage : range.lastPage) ||
           ux.currentPassagePage !== ux.pageNumber)) {
         console.warn("Cannot resize an interior passage endpoint");
         return;
@@ -105,7 +100,7 @@ export function handleResizeAction(
       );
       if (!endpoints) return;
       const originalBounds = isResizeMode(ux) ? ux.originalBounds : citation!.bounds!;
-      const originalEndpoints = isResizeMode(ux) && pages.length > 1
+      const originalEndpoints = isResizeMode(ux) && passages.length > 1
         ? resizeCitationEndpoints(getDocument(state, ux.documentId).di, ux.pageNumber, originalBounds)
         : endpoints;
       if (!originalEndpoints) return;
@@ -123,8 +118,8 @@ export function handleResizeAction(
         originalExcerpt: isResizeMode(ux)
           ? ux.originalExcerpt
           : citation!.excerpt,
-        originalCanonicalBounds: pages.length > 1
-          ? replacePassage(isResizeMode(ux) ? ux.originalCanonicalBounds : originalBounds, ux.pageNumber, original.bounds)
+        originalCanonicalBounds: passages.length > 1
+          ? replacePassageBounds(isResizeMode(ux) ? ux.originalCanonicalBounds : originalBounds, ux.pageNumber, original.bounds)
           : isResizeMode(ux) ? ux.originalCanonicalBounds : original.bounds,
         currentBounds,
         selectedExcerpt: isResizeMode(ux)
@@ -148,7 +143,7 @@ export function handleResizeAction(
         return;
       }
       const di = getDocument(state, documentId).di;
-      const multiPage = new Set(state.ux.currentBounds.map(bound => bound.pageNumber)).size > 1;
+      const multiPage = passagesFromBounds(state.ux.currentBounds).length > 1;
       const pointer = multiPage
         ? constrainPassagePointer(di, pageNumber, anchor, action.currentPointerPosition, activeHandle === ResizeHandle.Start)
         : citation.userAdded
@@ -170,7 +165,7 @@ export function handleResizeAction(
         return;
       }
       const bounds = multiPage
-        ? replacePassage(state.ux.currentBounds, pageNumber, proposal.bounds)
+        ? replacePassageBounds(state.ux.currentBounds, pageNumber, proposal.bounds)
         : proposal.bounds;
       const excerpt = multiPage ? excerptFromBounds(di, bounds) : proposal.excerpt;
       if (!excerpt) return;
@@ -201,7 +196,6 @@ export function handleResizeAction(
           documentId: state.ux.documentId,
           pageNumber: state.ux.pageNumber,
           citationId: state.ux.citationId,
-          citationHighlights: state.ux.citationHighlights,
           currentPassagePage: state.ux.currentPassagePage,
           originalBounds: state.ux.originalBounds,
           originalExcerpt: state.ux.originalExcerpt,
@@ -227,10 +221,15 @@ export function handleResizeAction(
 
       const { currentBounds, selectedExcerpt, originalBounds } = state.ux;
       const citation = getCitation(state)!;
-      const multiPage = new Set(originalBounds.map(bound => bound.pageNumber)).size > 1;
+      const passages = passagesFromBounds(originalBounds);
+      const multiPage = passages.length > 1;
       const di = getDocument(state, state.ux.documentId).di;
-      const pages = [...new Set(originalBounds.map(bound => bound.pageNumber))].sort((a, b) => a - b);
-      const outerPages = [pages[0], pages[pages.length - 1]];
+      const range = passagePageRange(passages);
+      if (!range) {
+        console.warn("Cannot approve resize without original passages");
+        return;
+      }
+      const outerPages = [range.firstPage, range.lastPage];
       const unchangedInterior = boundsAreEqual(
         currentBounds.filter(bound => !outerPages.includes(bound.pageNumber)),
         originalBounds.filter(bound => !outerPages.includes(bound.pageNumber))
@@ -293,7 +292,6 @@ export function handleResizeAction(
         documentId: state.ux.documentId,
         pageNumber: state.ux.pageNumber,
         citationId: citation.citationId,
-        citationHighlights: citationHighlightsFor(citation),
         currentPassagePage: state.ux.pageNumber,
       };
       break;

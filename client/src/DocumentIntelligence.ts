@@ -14,6 +14,7 @@ import {
 import { canResizeCitation } from "./StateUtils";
 import { returnTextPolygonsFromDI } from "./Utility";
 import { Event, FormDocument, LoadForm, Review } from "./Types";
+import { passagesFromBounds } from "./Passages";
 
 function arraysAreEqual(arr1: number[], arr2: number[]) {
   if (arr1.length !== arr2.length) return false;
@@ -221,9 +222,8 @@ export function constrainPassagePointer(
 }
 
 export function excerptFromBounds(di: DocIntResponse, bounds: Bounds[]): string | undefined {
-  const pageNumbers = [...new Set(bounds.map(bound => bound.pageNumber))].sort((a, b) => a - b);
   const excerpts: string[] = [];
-  for (const pageNumber of pageNumbers) {
+  for (const { pageNumber } of passagesFromBounds(bounds)) {
     const page = di.analyzeResult.pages[pageNumber - 1];
     const indices = page ? wordsInBounds(page, pageNumber, bounds) : [];
     if (!page || !indices.length) {

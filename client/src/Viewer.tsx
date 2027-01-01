@@ -8,10 +8,12 @@ import { useAppState } from "./State";
 import { asyncHelpers } from "./state/async";
 import {
   getDocument,
+  getCitationPassages,
   hasCitationContext,
   hasDocumentContext,
   isResizeMode,
 } from "./StateUtils";
+import { neighboringPassage, type Passage } from "./Passages";
 import {
   activePageForViewport,
   citationAtPoint,
@@ -415,28 +417,21 @@ export function Viewer() {
         const floaterBounds = floater.getBoundingClientRect();
         let targetTop = floaterBounds.top;
         let targetBottom = floaterBounds.bottom;
-        const citationHighlights =
+        const passages =
           hasCitationContext(state.ux) &&
           state.ux.citationId === sourceReveal.citationId
-            ? (sourceReveal.passageOnly && isResizeMode(state.ux)
-              ? [{
-                  pageNumber: sourceReveal.pageNumber,
-                  polygons: validCitationPolygonsForPage(
-                    state.ux.currentBounds, sourceReveal.pageNumber
-                  ),
-                }]
-              : state.ux.citationHighlights.filter(
-                highlight => sourceReveal.passageOnly
-                  ? highlight.pageNumber === sourceReveal.pageNumber
-                  : highlight.pageNumber >= sourceReveal.pageNumber
-              ))
+            ? getCitationPassages(state).filter(
+                passage => sourceReveal.passageOnly
+                  ? passage.pageNumber === sourceReveal.pageNumber
+                  : passage.pageNumber >= sourceReveal.pageNumber
+              )
             : [{
                 pageNumber: sourceReveal.pageNumber,
                 polygons: sourceReveal.polygons ?? [],
               }];
-        const boundsForHighlights = (highlights: typeof citationHighlights) => {
+        const boundsForPassages = (passages: readonly Passage[]) => {
           const pagePositions = new Map<number, { top: number; scaleY: number }>();
-          for (const { pageNumber } of highlights) {
+          for (const { pageNumber } of passages) {
             const citedPageSlot = viewerRef.current?.querySelector<HTMLElement>(
               `.viewer-page-slot[data-page-number="${pageNumber}"]`
             );
@@ -452,11 +447,11 @@ export function Viewer() {
               });
             }
           }
-          return citationVerticalBounds(highlights, pagePositions);
+          return citationVerticalBounds(passages, pagePositions);
         };
         const citationBounds = sourceReveal.controlsOnly
           ? undefined
-          : boundsForHighlights(citationHighlights);
+          : boundsForPassages(passages);
         if (citationBounds) {
           const outset = sourceReveal.passageOnly ? citationOutlineOutset : 0;
           targetTop = Math.min(targetTop, citationBounds.top - outset);
@@ -465,25 +460,18 @@ export function Viewer() {
         const target = { top: targetTop, bottom: targetBottom };
         const viewport = { top: rootBounds.top + navbarHeight, bottom: rootBounds.bottom };
         let centeredCitation = citationBounds;
-        let neighborBounds: ReturnType<typeof boundsForHighlights>;
+        let neighborBounds: ReturnType<typeof boundsForPassages>;
         if (
           sourceReveal.citationSelection &&
           hasCitationContext(state.ux) &&
           state.ux.citationId === sourceReveal.citationId
         ) {
-          const ux = state.ux;
-          const highlights = isResizeMode(ux)
-            ? [...new Set(ux.currentBounds.map(bound => bound.pageNumber))].map(pageNumber => ({
-                pageNumber,
-                polygons: validCitationPolygonsForPage(ux.currentBounds, pageNumber),
-              }))
-            : ux.citationHighlights;
-          centeredCitation = boundsForHighlights(highlights) ?? centeredCitation;
-          const byPage = [...highlights].sort((a, b) => a.pageNumber - b.pageNumber);
+          const passages = getCitationPassages(state);
+          centeredCitation = boundsForPassages(passages) ?? centeredCitation;
           const neighbor =
-            byPage.find(highlight => highlight.pageNumber > sourceReveal.pageNumber) ??
-            byPage.reverse().find(highlight => highlight.pageNumber < sourceReveal.pageNumber);
-          neighborBounds = neighbor && boundsForHighlights([neighbor]);
+            neighboringPassage(passages, sourceReveal.pageNumber, 1) ??
+            neighboringPassage(passages, sourceReveal.pageNumber, -1);
+          neighborBounds = neighbor && boundsForPassages([neighbor]);
         }
         const centeredTarget = sourceReveal.citationSelection && centeredCitation
           ? {
@@ -525,7 +513,7 @@ export function Viewer() {
         // Show the destination with what is being left if they fit together,
         // wherever the user has scrolled: down to its first line going up, or
         // its last line going down.
-        const originBounds = sourceReveal.origin && boundsForHighlights(sourceReveal.origin);
+        const originBounds = sourceReveal.origin && boundsForPassages(sourceReveal.origin);
         let together: typeof target | undefined;
         if (sourceReveal.origin && originBounds) {
           const upward = sourceReveal.passageDirection
@@ -538,7 +526,7 @@ export function Viewer() {
             return upward ? Math.min(...ys) : -Math.max(...ys);
           };
           const line = polygons.filter(isValidCitationPolygon).sort((a, b) => edge(a) - edge(b))[0];
-          const lineBounds = line && boundsForHighlights([{ pageNumber, polygons: [line] }]);
+          const lineBounds = line && boundsForPassages([{ pageNumber, polygons: [line] }]);
           if (lineBounds) {
             together = {
               top: Math.min(destination.top, lineBounds.top - citationOutlineOutset),
@@ -613,7 +601,7 @@ export function Viewer() {
     pageCount,
     pageLayouts,
     sourceReveal,
-    state.ux,
+    state,
   ]);
 
   const citationIdAt = (pageNumber: number, point: Point) => {

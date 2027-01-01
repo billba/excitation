@@ -1,5 +1,5 @@
 import type { Bounds, Page as AnalysisPage, Point } from "./di";
-import type { CitationHighlight } from "./Types";
+import type { Passage } from "./Passages";
 
 export interface PdfPageGeometry {
   pageNumber: number;
@@ -78,15 +78,15 @@ export function citationAtPoint(
 }
 
 export function citationVerticalBounds(
-  highlights: CitationHighlight[],
+  passages: readonly Passage[],
   pagePositions: ReadonlyMap<number, PageVerticalPosition>
 ): VerticalBounds | undefined {
   let top = Number.POSITIVE_INFINITY;
   let bottom = Number.NEGATIVE_INFINITY;
-  for (const highlight of highlights) {
-    const polygons = highlight.polygons.filter(isValidCitationPolygon);
+  for (const passage of passages) {
+    const polygons = passage.polygons.filter(isValidCitationPolygon);
     if (polygons.length === 0) continue;
-    const position = pagePositions.get(highlight.pageNumber);
+    const position = pagePositions.get(passage.pageNumber);
     if (
       !position ||
       !Number.isFinite(position.top) ||

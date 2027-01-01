@@ -14,6 +14,7 @@ import {
   DocumentOnePageAddRegular,
 } from "@fluentui/react-icons";
 import { useAsyncHelper, useDispatchHandler } from "./Hooks";
+import { passagePageRange, passagesFromBounds } from "./Passages";
 
 const maxPageNumber = 1000;
 const unlocatedPage = maxPageNumber;
@@ -65,14 +66,10 @@ export function Sidebar() {
           .filter((citation) => citation.documentId === doc.documentId)
           // some citations span pages, so we gather first and last pages
           .map((citation) => {
-            const pageNumbers = (
-              citation.bounds ?? [{ pageNumber: unlocatedPage }]
-            )
-              .map(({ pageNumber }) => pageNumber)
-              .sort((a, b) => a - b);
+            const range = passagePageRange(passagesFromBounds(citation.bounds));
             return {
-              firstPage: pageNumbers[0],
-              lastPage: pageNumbers[pageNumbers.length - 1],
+              firstPage: range?.firstPage ?? unlocatedPage,
+              lastPage: range?.lastPage ?? unlocatedPage,
               citation,
             };
           })
