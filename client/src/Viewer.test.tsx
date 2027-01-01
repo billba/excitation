@@ -236,6 +236,54 @@ describe("pending citations", () => {
     expect(result).toEqual({ formStatus: FormStatus.Error, error: "Invalid question index" });
   });
 
+  it.each([
+    { label: "missing", bounds: undefined },
+    { label: "empty", bounds: [] },
+  ])("preserves initial selection for a citation with $label bounds", ({ bounds }) => {
+    const { metadata, questions } = loadedState();
+    const citation = { ...questions[0].citations[0], bounds };
+    store = createStore();
+    store.set(stateAtom, { type: "loadForm" });
+    store.set(stateAtom, {
+      type: "loadFormSuccess", questionIndex: 0, docs: [doc],
+      form: { metadata, questions: [{ ...questions[0], answer: "Answer", citations: [citation] }] },
+    });
+    expect(loadedState().ux).toEqual({
+      mode: ApplicationMode.ViewingCitation, questionIndex: 0,
+      documentId: citation.documentId, pageNumber: 1,
+      citationId: citation.citationId, currentPassagePage: 1, largeAnswerPanel: true,
+    });
+    expect(loadedState().viewer).toEqual({
+      documentId: citation.documentId, activePage: 1, pageGeometry: [],
+      sourceReveal: {
+        kind: "initial", revision: 1, documentId: citation.documentId,
+        pageNumber: 1, citationId: citation.citationId, polygons: undefined,
+      },
+    });
+  });
+
+  it.each(["none", "reviewed"] as const)(
+    "initializes an idle viewer when there are no unreviewed citations (%s)",
+    kind => {
+      const { metadata, questions } = loadedState();
+      const citations = kind === "none"
+        ? []
+        : [{ ...questions[0].citations[0], review: Review.Approved }];
+      store = createStore();
+      store.set(stateAtom, { type: "loadForm" });
+      store.set(stateAtom, {
+        type: "loadFormSuccess", questionIndex: 0, docs: [doc],
+        form: { metadata, questions: [{ ...questions[0], answer: "Answer", citations }] },
+      });
+      expect(loadedState().ux).toEqual({
+        mode: ApplicationMode.Idle, questionIndex: 0, largeAnswerPanel: true,
+      });
+      expect(loadedState().viewer).toEqual({
+        documentId: undefined, activePage: undefined, pageGeometry: [], sourceReveal: undefined,
+      });
+    }
+  );
+
   it.each<Action>([
     { type: "gotoQuestion", questionIndex: -1 },
     { type: "gotoQuestion", questionIndex: 1 },
@@ -512,8 +560,8 @@ describe("pending citations", () => {
       excerpt: "multiple passages",
       review: Review.Unreviewed,
       bounds: [
-        { pageNumber: 1, polygon: [1, 1, 2, 1, 2, 2, 1, 2] },
         { pageNumber: 3, polygon: [3, 4, 4, 4, 4, 5, 3, 5] },
+        { pageNumber: 1, polygon: [1, 1, 2, 1, 2, 2, 1, 2] },
       ],
     };
     store = createStore();
@@ -648,8 +696,10 @@ describe("pending citations", () => {
         questions: [{ questionId: 1, text: "Question", citations: [citation] }],
       },
     });
-    expect(loadedState().viewer.sourceReveal).toMatchObject({
-      kind: "initial", citationId: citation.citationId, pageNumber: 1,
+    expect(loadedState().viewer.sourceReveal).toEqual({
+      kind: "initial", revision: 1, documentId: citation.documentId,
+      citationId: citation.citationId, pageNumber: 1,
+      polygons: [[1, 1, 2, 1, 2, 2, 1, 2]],
     });
     expect(loadedState().ux).toEqual({
       mode: ApplicationMode.ViewingCitation,
@@ -2548,19 +2598,40 @@ describe("pending citations", () => {
     expect(loadedState().ux.mode).toBe(ApplicationMode.PendingCitation);
   });
 
-  it("starts a citation after holding on a word, but not after a quick click", () => {
+  it.each([false, true])("starts a citation after holding, but not a quick click (over citation=%s)", overCitation => {
     vi.useFakeTimers();
-    store.set(stateAtom, { type: "selectCitation" });
-    renderViewer().props.onMouseDown(mouse(86, 86));
-    renderViewer().props.onMouseUp();
-    vi.runAllTimers();
-    expect(loadedState().ux.mode).toBe(ApplicationMode.ViewingDocument);
-    renderViewer().props.onMouseDown(mouse(86, 86));
-    vi.advanceTimersByTime(200);
-    expect(loadedState().ux.mode).toBe(ApplicationMode.SelectingNewCitation);
-    renderViewer().props.onMouseUp();
-    expect(loadedState().ux.mode).toBe(ApplicationMode.PendingCitation);
-    vi.useRealTimers();
+    try {
+      const { metadata, questions } = loadedState();
+      const citation = {
+        ...questions[0].citations[0],
+        bounds: overCitation
+          ? [{ pageNumber: 1, polygon: [1, 1, 2, 1, 2, 2, 1, 2] }]
+          : bounds,
+      };
+      store = createStore();
+      store.set(stateAtom, { type: "loadForm" });
+      store.set(stateAtom, {
+        type: "loadFormSuccess", questionIndex: 0, docs: [doc],
+        form: { metadata, questions: [{ ...questions[0], citations: [citation] }] },
+      });
+      setPdfMetadata(store, doc);
+      store.set(stateAtom, { type: "selectCitation" });
+      renderViewer().props.onMouseDown(mouse(86, 86));
+      renderViewer().props.onMouseUp();
+      vi.runAllTimers();
+      expect(loadedState().ux.mode).toBe(
+        overCitation ? ApplicationMode.ViewingCitation : ApplicationMode.ViewingDocument
+      );
+      renderViewer().props.onMouseDown(mouse(86, 86));
+      vi.advanceTimersByTime(199);
+      expect(loadedState().ux.mode).not.toBe(ApplicationMode.SelectingNewCitation);
+      vi.advanceTimersByTime(1);
+      expect(loadedState().ux.mode).toBe(ApplicationMode.SelectingNewCitation);
+      renderViewer().props.onMouseUp();
+      expect(loadedState().ux.mode).toBe(ApplicationMode.PendingCitation);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("discards the draft on a click, but not on empty sidebar selection", () => {

@@ -564,12 +564,14 @@ export function Viewer() {
     const point = getPagePoint(page, event.clientX, event.clientY, true);
     if (!point) return;
 
-    const client = { x: event.clientX, y: event.clientY };
     const citationId = citationIdAt(page, point);
-    // Over a citation, wait for mouseup or movement to tell a click from a drag.
-    if (citationId !== undefined &&
-      !(isResizeMode(state.ux) && state.ux.citationId === citationId && page === uxPageNumber)) {
-      const selectionStart: SelectionStart = { pageNumber: page, point, client, citationId };
+    const startPress = (citationId?: string) => {
+      const selectionStart: SelectionStart = {
+        pageNumber: page,
+        point,
+        client: { x: event.clientX, y: event.clientY },
+        citationId,
+      };
       selectionStartRef.current = selectionStart;
       if (!event.button && !event.ctrlKey && hasWordAt(document!.di, page, point)) {
         selectionStart.holdTimer = setTimeout(() => {
@@ -578,6 +580,11 @@ export function Viewer() {
           }
         }, holdDelay);
       }
+    };
+    // Over a citation, wait for mouseup or movement to tell a click from a drag.
+    if (citationId !== undefined &&
+      !(isResizeMode(state.ux) && state.ux.citationId === citationId && page === uxPageNumber)) {
+      startPress(citationId);
       return;
     }
 
@@ -601,15 +608,7 @@ export function Viewer() {
       dispatch({ type: "selectCitation" });
     }
 
-    const selectionStart: SelectionStart = { pageNumber: page, point, client };
-    selectionStartRef.current = selectionStart;
-    if (!event.button && !event.ctrlKey && hasWordAt(document!.di, page, point)) {
-      selectionStart.holdTimer = setTimeout(() => {
-        if (selectionStartRef.current === selectionStart) {
-          beginSelection(selectionStart, point);
-        }
-      }, holdDelay);
-    }
+    startPress();
   };
 
   const handleMouseMove = (event: React.MouseEvent<HTMLDivElement>) => {

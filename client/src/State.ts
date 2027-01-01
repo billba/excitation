@@ -15,11 +15,9 @@ import {
   Question,
   State,
   SourceReveal,
-  UXState,
   ViewerPageGeometry,
-  ViewerState,
 } from "./Types";
-import { getDocument, hasCitationContext, hasDocumentContext, isResizeMode, viewingCitationState } from "./StateUtils";
+import { getDocument, hasDocumentContext, isResizeMode, viewingCitationState } from "./StateUtils";
 import { passagesFromBounds } from "./Passages";
 import { loadFormData } from "./DocumentIntelligence";
 import {
@@ -115,25 +113,38 @@ function revert(state: LoadedState): State {
     : prevState;
 }
 
-function initialUXState(
+function initialQuestionState(
   questionIndex: number,
   { citations, answer }: Question
-): UXState {
+): Pick<LoadedState, "ux" | "viewer"> {
   const context: BaseUXState = {
     questionIndex,
     largeAnswerPanel: answer === undefined ? undefined : true,
   };
   const citation = findNextUnreviewedCitation(citations);
-
-  if (!citation) {
-    return {
-      ...context,
-      mode: ApplicationMode.Idle,
-    };
-  }
-
-  const firstPage = passagesFromBounds(citation.bounds)[0]?.pageNumber ?? 1;
-  return viewingCitationState(context, citation, firstPage);
+  const passage = passagesFromBounds(citation?.bounds)[0];
+  const pageNumber = passage?.pageNumber ?? 1;
+  const sourceReveal: SourceReveal | undefined = citation
+    ? {
+        kind: "initial",
+        revision: 1,
+        documentId: citation.documentId,
+        pageNumber,
+        citationId: citation.citationId,
+        polygons: passage?.polygons,
+      }
+    : undefined;
+  return {
+    ux: citation
+      ? viewingCitationState(context, citation, pageNumber)
+      : { ...context, mode: ApplicationMode.Idle },
+    viewer: {
+      documentId: sourceReveal?.documentId,
+      activePage: sourceReveal?.pageNumber,
+      pageGeometry: [],
+      sourceReveal,
+    },
+  };
 }
 
 export function appReducer(prevState: State, action: Action): State {
@@ -188,34 +199,10 @@ export function appReducer(prevState: State, action: Action): State {
                   baseline: citationBaseline(citation),
                 })),
               }));
-              const ux = initialUXState(
+              const { ux, viewer } = initialQuestionState(
                 questionIndex,
                 questions[questionIndex]
               );
-              const sourceReveal: SourceReveal | undefined = hasDocumentContext(ux)
-                ? hasCitationContext(ux)
-                  ? {
-                      kind: "initial",
-                      revision: 1,
-                      documentId: ux.documentId,
-                      pageNumber: ux.pageNumber,
-                      citationId: ux.citationId,
-                      polygons: passagesFromBounds(
-                          questions[questionIndex].citations.find(citation =>
-                            citation.citationId === ux.citationId
-                          )?.bounds
-                        ).find(passage =>
-                          passage.pageNumber === ux.pageNumber
-                        )?.polygons
-                    }
-                  : { kind: "page", revision: 1, documentId: ux.documentId, pageNumber: ux.pageNumber }
-                : undefined;
-              const viewer: ViewerState = {
-                documentId: sourceReveal?.documentId,
-                activePage: sourceReveal?.pageNumber,
-                pageGeometry: [],
-                sourceReveal,
-              };
               newState = {
                 ...form,
                 questions,
