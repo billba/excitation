@@ -106,6 +106,7 @@ export function Viewer() {
   }>();
   const lastRevealRevisionRef = useRef<number>();
   const pointerRef = useRef<{ x: number; y: number }>();
+  const focusingPassageRef = useRef(false);
 
   const pageLayouts = useMemo(() => {
     const layouts = new Map<number, PageLayout>();
@@ -383,7 +384,12 @@ export function Viewer() {
         `[data-citation-passage-id="${focusPassageId}"]`
       );
       if (passageStop) {
-        passageStop.focus({ preventScroll: true });
+        focusingPassageRef.current = true;
+        try {
+          passageStop.focus({ preventScroll: true });
+        } finally {
+          focusingPassageRef.current = false;
+        }
       } else {
         return;
       }
@@ -749,6 +755,9 @@ export function Viewer() {
       id="viewer-viewport"
       data-cursor={cursor}
       ref={viewerRef}
+      onFocusCapture={event => {
+        if (focusingPassageRef.current) event.stopPropagation();
+      }}
       onMouseDown={handleMouseDown}
       onMouseMove={handleMouseMove}
       onMouseUp={handleMouseUp}

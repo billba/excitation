@@ -90,6 +90,8 @@ Whenever a citation is selected in the list we are in one of the citation modes
 
 The user has selected a citation from the citation list. Every located citation has a document and a page range. Its portion on each cited page is a passage, derived from its bounds rather than stored separately. The viewer highlights all its passages, with controls on the current passage. The viewport page and current passage can differ while browsing.
 
+Focusing a passage directly navigates to it. Choosing a sidebar citation with Enter moves focus to its first passage as part of that same navigation, without requesting another scroll.
+
 From here a user could choose to edit the text of the current citation, [resize its bounds](#resize-citation-modes), select a different citation, or enter [Add Citation mode](#add-citation-mode).
 
 Selecting an unreviewed citation with valid bounds shows resize handles at its start and end, without requiring the mouse to hover over it. For multi-page citations, these handles appear only on the first and last passages, respectively, when that passage is current. A reviewed citation must first be unreviewed before it can be resized.

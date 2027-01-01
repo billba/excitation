@@ -194,6 +194,7 @@ describe("pending citations", () => {
       { current: undefined },
       { current: undefined },
       { current: undefined },
+      { current: false },
     ];
     const citation: Citation = {
       citationId: "other", documentId: 1, excerpt: "existing",
@@ -794,12 +795,6 @@ describe("pending citations", () => {
       kind: action.type === "selectCitation" && to === 1 ? "citation" : "passage",
       citationId: citation.citationId, pageNumber: to, passageDirection: direction,
     });
-    if (action.type === "selectCitation" && action.focusPassage) {
-      store.set(stateAtom, { type: "setCurrentPassage", citationId: citation.citationId, pageNumber: to, reveal: true });
-      expect(loadedState().viewer.sourceReveal).toMatchObject({
-        kind: "citation", placement: "contextual", passageDirection: direction,
-      });
-    }
   });
 
   it("requests a passage reveal when clicking another passage of the selected citation", () => {
@@ -990,10 +985,12 @@ describe("pending citations", () => {
     { context: "selected", pageTop: 212, adjustment: 336, centered: false, keyboard: false },
     // Moving down: both fit, so keep the source's last line in view.
     { context: "selected", pageTop: 200, viewportBottom: 358, adjustment: 205, centered: false, keyboard: false },
+    { context: "selected", pageTop: 200, viewportBottom: 358, adjustment: 205, centered: false, keyboard: true },
     { context: "selected", pageTop: 200, viewportBottom: 374, adjustment: 205, centered: false, keyboard: false },
     { context: "selected", pageTop: 200, viewportBottom: 357, adjustment: 295.5, centered: false, keyboard: false },
     // Moving up: the same for the source's first line.
     { context: "selected", sourceTop: 7, pageTop: -300, viewportBottom: 387, adjustment: -144, centered: false, keyboard: false },
+    { context: "selected", sourceTop: 7, pageTop: -300, viewportBottom: 387, adjustment: -144, centered: false, keyboard: true },
     { context: "selected", sourceTop: 7, pageTop: -300, viewportBottom: 410, adjustment: -160, centered: false, keyboard: false },
     { context: "selected", sourceTop: 7, pageTop: -300, viewportBottom: 386, adjustment: -219, centered: false, keyboard: false },
     // Scrolled away from the source, or with the destination already showing:
@@ -1002,7 +999,7 @@ describe("pending citations", () => {
     { context: "selected", sourceTop: 7, pageTop: 100, viewportBottom: 410, adjustment: 233, centered: false, keyboard: false },
     // Too tall, with the next passage too far to show: still keep the place.
     { context: "selected", pageTop: 200, viewportBottom: 358, adjustment: 205, centered: false, keyboard: false, farPassage: true },
-  ])("reveals a sidebar citation from $context at page top $pageTop", ({
+  ])("reveals a sidebar citation from $context at page top $pageTop (keyboard=$keyboard)", ({
     context, pageTop, adjustment, centered, keyboard, viewportBottom = 300, sourceTop = 1,
     farPassage,
   }) => {
@@ -1077,11 +1074,24 @@ describe("pending citations", () => {
       getBoundingClientRect: () => ({ top: pageTop + 256, bottom: pageTop + 288 }),
     };
     const layer = { dataset: { citationId: target.citationId }, querySelector: () => floater };
-    const focus = vi.fn(() => {
-      store.set(stateAtom, {
-        type: "setCurrentPassage", citationId: target.citationId, pageNumber: 1, reveal: true,
+    const navigationReveal = loadedState().viewer.sourceReveal;
+    let viewer: ReactElement;
+    const focusPassage = () => {
+      const stopPropagation = vi.fn();
+      viewer.props.onFocusCapture({ stopPropagation });
+      if (stopPropagation.mock.calls.length > 0) return;
+      updateHooks();
+      const overlay = CitationOverlay({
+        pageNumber: 1, pageWidth: 576, pageHeight: 792,
+        transform: { scaleX: 72, scaleY: 72, sourceWidth: 8, sourceHeight: 11 },
+        citationInteractionsEnabled: true,
       });
-    });
+      const passageStop = findElement(overlay, element =>
+        element.props["data-citation-passage-id"] === `${target.citationId}-1`);
+      if (!passageStop) throw new Error("Missing passage focus stop");
+      passageStop.props.onFocus();
+    };
+    const focus = vi.fn(focusPassage);
     const slot = {
       getBoundingClientRect: () => ({ top: pageTop, bottom: pageTop + 792 }),
       querySelectorAll: () => [layer],
@@ -1099,13 +1109,22 @@ describe("pending citations", () => {
         : slot,
     };
     vi.mocked(useEffect).mockReset();
-    renderViewer();
+    viewer = renderViewer();
     vi.mocked(useEffect).mock.calls[1][0]();
     expect(scrollRoot.scrollTop).toBe(1000 + adjustment);
     if (keyboard) {
       expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+      expect(loadedState().viewer.sourceReveal).toBe(navigationReveal);
+      vi.mocked(useEffect).mockReset();
+      viewer = renderViewer();
+      vi.mocked(useEffect).mock.calls[1][0]();
+      expect(focus).toHaveBeenCalledOnce();
+      expect(scrollRoot.scrollTop).toBe(1000 + adjustment);
+
+      focusPassage();
       expect(loadedState().viewer.sourceReveal).toMatchObject({
-        kind: "citation", placement: "center",
+        kind: "passage", citationId: target.citationId, pageNumber: 1,
+        revision: navigationReveal!.revision + 1, passageDirection: undefined,
       });
     }
   });

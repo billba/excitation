@@ -443,34 +443,23 @@ export function handleNavigationAction(
         console.warn("Cannot navigate passages during a resize drag");
         break;
       }
-      const previousReveal = state.viewer.sourceReveal;
-      const focusingReveal = previousReveal && "focusPassageId" in previousReveal &&
-        previousReveal.focusPassageId === `${action.citationId}-${action.pageNumber}`
-        ? previousReveal
-        : undefined;
-      const focusingNavigation = focusingReveal?.kind === "citation" || focusingReveal?.kind === "passage"
-        ? focusingReveal
-        : undefined;
-      const direction = passageDirection(state.ux.currentPassagePage, action.pageNumber) ??
-        focusingNavigation?.passageDirection;
+      const direction = passageDirection(state.ux.currentPassagePage, action.pageNumber);
       const passage = currentPassage(state, state.ux.documentId);
-      const origin = focusingReveal ? focusingNavigation?.origin : passage && [passage];
+      const origin = passage && [passage];
       state.ux.currentPassagePage = action.pageNumber;
       state.ux.pageNumber = action.pageNumber;
       if (action.reveal) {
-        const targetReveal = {
-          pageNumber: action.pageNumber,
-          citationId: action.citationId,
-          polygons: target.polygons,
-          passageDirection: direction,
-          origin,
-        };
         requestSourceReveal(
           state,
           state.ux.documentId,
-          focusingNavigation?.kind === "citation"
-            ? { ...targetReveal, kind: "citation", placement: focusingNavigation.placement }
-            : { ...targetReveal, kind: "passage" }
+          {
+            kind: "passage",
+            pageNumber: action.pageNumber,
+            citationId: action.citationId,
+            polygons: target.polygons,
+            passageDirection: direction,
+            origin,
+          }
         );
       }
       break;
