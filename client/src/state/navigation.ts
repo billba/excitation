@@ -473,6 +473,10 @@ export function handleNavigationAction(
         }
         const currentPassagePage = state.ux.currentPassagePage;
         const passages = getCitationPassages(state);
+        if (passages.length === 0) {
+          clearCitationSelection(state);
+          break;
+        }
         const target =
           passages.find(passage => passage.pageNumber === action.pageNumber) ??
           (action.pageNumber === undefined
