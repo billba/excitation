@@ -20,9 +20,9 @@
   --color-button-enabled: light-dark(#808080, #b6b6b6);
   --color-button-hover: light-dark(#353535, #e4e4e4);
 
-  --color-approve: #008000;
-  --color-reject: #b91c1c;
-  --color-highlight: #0077a8;
+  --color-approve: light-dark(#008000, #00ac00);
+  --color-reject: light-dark(#b91c1c, #f07070);
+  --color-highlight: light-dark(#0077a8, #00acdc);
   --color-edit: #ffa500;
   --color-edit-hover: black;
 
