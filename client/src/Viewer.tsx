@@ -376,6 +376,16 @@ export function Viewer() {
     );
     const layout = pageLayouts.get(sourceReveal.pageNumber);
     if (!scrollRoot || !pageSlot || !layout) return;
+    if (sourceReveal.focusPassageId) {
+      const passageStop = pageSlot.querySelector<HTMLElement>(
+        `[data-citation-passage-id="${sourceReveal.focusPassageId}"]`
+      );
+      if (passageStop) {
+        passageStop.focus();
+      } else {
+        return;
+      }
+    }
     if (
       sourceReveal.citationId !== undefined &&
       typeof layout.transform === "string"
@@ -742,9 +752,20 @@ export function Viewer() {
           event.altKey ||
           event.ctrlKey ||
           event.metaKey ||
+          asyncing ||
           event.target instanceof HTMLInputElement ||
           event.target instanceof HTMLTextAreaElement
         ) return;
+        if (isResizeMode(state.ux)) {
+          if (
+            state.ux.mode === ApplicationMode.ResizePending &&
+            event.key.toLowerCase() === "a"
+          ) {
+            event.preventDefault();
+            dispatch({ type: "completeResize" });
+          }
+          return;
+        }
         if (event.key.toLowerCase() === "a" && hasCitationContext(state.ux)) {
           event.preventDefault();
           dispatch({

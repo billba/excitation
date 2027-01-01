@@ -54,7 +54,7 @@ export const NavBar = () => {
         <div className="navbar-column">
           <span
             className={citationPrev ? "visible" : "hidden"}
-            onClick={citationPrev && dispatchUnlessError({ type: "prevCitationPage" })}
+            onClick={citationPrev && dispatchUnlessError({ type: "prevCitationPage", fromPageNumber: pageNumber })}
           >
             Citation continues from previous page
           </span>
@@ -73,7 +73,7 @@ export const NavBar = () => {
         <div className="navbar-column">
           <span
             className={citationNext ? "visible" : "hidden"}
-            onClick={citationNext && dispatchUnlessError({ type: "nextCitationPage" })}
+            onClick={citationNext && dispatchUnlessError({ type: "nextCitationPage", fromPageNumber: pageNumber })}
           >
             Citation continues on next page
           </span>

@@ -215,6 +215,7 @@ export interface ViewerState {
     pageNumber: number;
     citationId?: string;
     polygons?: number[][];
+    focusPassageId?: string;
     // Scroll only as far as needed to show the citation's controls.
     controlsOnly?: boolean;
   };

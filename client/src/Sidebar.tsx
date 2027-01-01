@@ -6,7 +6,7 @@ import {
 } from "react";
 import { ApplicationMode, LoadedState, Citation, Review } from "./Types";
 import { CitationUX } from "./Citation";
-import { getDocumentId, hasCitationContext } from "./StateUtils";
+import { getDocumentId, hasCitationContext, isResizeMode } from "./StateUtils";
 import {
   DocumentRegular,
   DocumentOnePageRegular,
@@ -171,6 +171,7 @@ const SidebarDocument = ({
   selectedCitationId: string | undefined;
 }) => {
   const { dispatchHandler, dispatchUnlessError } = useDispatchHandler();
+  const { isAsyncing } = useAsyncHelper();
   const dispatch = useDispatchAppState();
 
   return (
@@ -226,13 +227,11 @@ const SidebarDocument = ({
                 if (event.altKey || event.ctrlKey || event.metaKey) return;
                 if (event.key === "Enter") {
                   event.preventDefault();
-                  dispatch({ type: "selectCitation", citationId, pageNumber: firstPage });
-                  window.requestAnimationFrame(() => {
-                    window.document
-                      .querySelector<HTMLElement>(
-                        `[data-citation-passage-id="${citationId}-${firstPage}"]`
-                      )
-                      ?.focus();
+                  dispatch({
+                    type: "selectCitation",
+                    citationId,
+                    pageNumber: firstPage,
+                    focusPassage: true,
                   });
                 } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
                   event.preventDefault();
@@ -252,10 +251,21 @@ const SidebarDocument = ({
                     });
                   }
                 } else if (
-                  event.key.toLowerCase() === "a" ||
-                  event.key.toLowerCase() === "r"
+                  !isAsyncing &&
+                  !event.altKey &&
+                  !event.ctrlKey &&
+                  !event.metaKey &&
+                  (event.key.toLowerCase() === "a" ||
+                    event.key.toLowerCase() === "r")
                 ) {
                   event.preventDefault();
+                  if (isResizeMode(ux)) {
+                    if (ux.mode === ApplicationMode.ResizePending &&
+                      event.key.toLowerCase() === "a") {
+                      dispatch({ type: "completeResize" });
+                    }
+                    return;
+                  }
                   dispatch({
                     type: "reviewCitation",
                     citationId,

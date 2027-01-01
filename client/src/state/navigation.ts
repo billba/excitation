@@ -26,7 +26,8 @@ function requestSourceReveal(
   documentId: number,
   pageNumber: number,
   citationId?: string,
-  polygons?: number[][]
+  polygons?: number[][],
+  focusPassageId?: string
 ) {
   if (state.viewer.documentId !== documentId) {
     state.viewer.pdfPageCount = undefined;
@@ -56,6 +57,7 @@ function requestSourceReveal(
     pageNumber,
     citationId,
     polygons,
+    focusPassageId,
   };
 }
 
@@ -142,13 +144,13 @@ function goto(state: LoadedState, pageNumber?: number, documentId?: number) {
   requestSourceReveal(state, newDocId, newPageNumber);
 }
 
-function navigateCitationPage(state: LoadedState, direction: -1 | 1) {
+function navigateCitationPage(state: LoadedState, direction: -1 | 1, fromPageNumber?: number) {
   if (!hasCitationContext(state.ux)) {
     console.error("Cannot navigate citation pages without a selected citation");
     return;
   }
   const citation = getCitation(state, state.ux.citationId);
-  const currentPage = state.ux.currentPassagePage;
+  const currentPage = fromPageNumber ?? state.ux.currentPassagePage;
   if (!citation || currentPage === undefined) {
     console.error("Cannot navigate citation pages without citation and viewport context");
     return;
@@ -186,7 +188,8 @@ export function selectCitation(
   citationId?: string,
   reviewCitations?: true,
   pageNumber?: number,
-  reveal = true
+  reveal = true,
+  focusPassage = false
 ) {
   if (citationId == undefined) {
     if (hasDocumentContext(state.ux)) {
@@ -251,7 +254,8 @@ export function selectCitation(
       citation.documentId,
       target.pageNumber,
       citation.citationId,
-      target.polygons
+      target.polygons,
+      focusPassage ? `${citation.citationId}-${target.pageNumber}` : undefined
     );
   }
 }
@@ -335,7 +339,7 @@ function selectQuestion(state: LoadedState, questionIndex: number) {
 }
 
 export type NavigationAction =
-  | { type: "selectCitation"; citationId?: string; reviewCitation?: true; pageNumber?: number; reveal?: false }
+  | { type: "selectCitation"; citationId?: string; reviewCitation?: true; pageNumber?: number; reveal?: boolean; focusPassage?: true }
   | { type: "previewCitation"; citationId?: string; passagePage?: number }
   | { type: "setCurrentPassage"; citationId: string; pageNumber: number; reveal?: true }
   | { type: "revealPendingCitation" }
@@ -344,8 +348,8 @@ export type NavigationAction =
   | { type: "nextQuestion" }
   | { type: "prevPage" }
   | { type: "nextPage" }
-  | { type: "prevCitationPage" }
-  | { type: "nextCitationPage" }
+  | { type: "prevCitationPage"; fromPageNumber?: number }
+  | { type: "nextCitationPage"; fromPageNumber?: number }
   | { type: "goto"; documentId?: number; pageNumber?: number };
 
 export function handleNavigationAction(
@@ -412,7 +416,8 @@ export function handleNavigationAction(
             state.ux.documentId,
             target.pageNumber,
             state.ux.citationId,
-            target.polygons
+            target.polygons,
+            action.focusPassage ? `${state.ux.citationId}-${target.pageNumber}` : undefined
           );
         }
         break;
@@ -422,7 +427,8 @@ export function handleNavigationAction(
         action.citationId,
         action.reviewCitation,
         action.pageNumber,
-        action.reveal !== false
+        action.reveal !== false,
+        action.focusPassage
       );
       break;
 
@@ -468,11 +474,11 @@ export function handleNavigationAction(
       break;
 
     case "prevCitationPage":
-      navigateCitationPage(state, -1);
+      navigateCitationPage(state, -1, action.fromPageNumber);
       break;
 
     case "nextCitationPage":
-      navigateCitationPage(state, 1);
+      navigateCitationPage(state, 1, action.fromPageNumber);
       break;
 
     case "goto":
