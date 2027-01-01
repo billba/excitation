@@ -123,6 +123,12 @@ h1 {
   margin: 0 auto;
 }
 
+.navbar-page .navbar-icon {
+  width: var(--icon-size);
+  height: var(--icon-size);
+  flex: 0 0 var(--icon-size);
+}
+
 #sidebar {
   width: var(--sidebar-width);
   max-height: 100%;
