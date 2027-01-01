@@ -451,6 +451,8 @@ export function Viewer() {
     });
     if (adjustment !== 0) scrollRoot.scrollTop += adjustment;
     lastRevealRevisionRef.current = sourceReveal.revision;
+    lastViewportRef.current = undefined;
+    scrollRoot.dispatchEvent(new Event("scroll"));
   }, [
     countMismatch,
     documentId,
