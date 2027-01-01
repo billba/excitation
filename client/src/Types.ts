@@ -25,7 +25,7 @@ export type AsyncPendingState = {
   status: "pending";
   prevState: State;
   event: Event;
-  onError: Action;
+  onError?: Action;
   uxAtError?: UXState;
 };
 
@@ -33,7 +33,7 @@ export type AsyncLoadingState = {
   status: "loading";
   prevState: State;
   event: Event;
-  onError: Action;
+  onError?: Action;
   uxAtError?: UXState;
 };
 
@@ -41,7 +41,7 @@ export type AsyncErrorState = {
   status: "error";
   prevState: State;
   event: Event;
-  onError: Action;
+  onError?: Action;
   error: string;
   uxAtError: UXState;
 };
@@ -216,6 +216,13 @@ export interface ViewerState {
     citationId?: string;
     polygons?: number[][];
     focusPassageId?: string;
+    // Reveal only the destination passage with minimal scrolling.
+    passageOnly?: boolean;
+    passageDirection?: -1 | 1;
+    centerOnReveal?: boolean;
+    citationSelection?: boolean;
+    // The citation or passage being left, if it is in the same document.
+    origin?: CitationHighlight[];
     // Scroll only as far as needed to show the citation's controls.
     controlsOnly?: boolean;
   };

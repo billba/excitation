@@ -163,6 +163,94 @@ export function scrollAdjustmentToReveal(
   return Math.min(Math.max(0, citationAtBottom), controlsAtTop);
 }
 
+export function scrollAdjustmentToRevealPassage(
+  target: VerticalBounds,
+  controls: VerticalBounds,
+  viewport: VerticalBounds,
+  direction: -1 | 1 | undefined,
+  margin: number
+): number {
+  const viewportHeight = viewport.bottom - viewport.top;
+  const controlsHeight = controls.bottom - controls.top;
+  if (controlsHeight > viewportHeight) return controls.top - viewport.top;
+
+  const clamp = (value: number, min: number, max: number) =>
+    Math.min(Math.max(value, min), max);
+  if (target.bottom - target.top > viewportHeight) {
+    return clamp(
+      target.top - viewport.top,
+      controls.bottom - viewport.bottom,
+      controls.top - viewport.top
+    );
+  }
+
+  // Without a direction of travel, leave room on the side being scrolled into view.
+  const side = direction ??
+    (target.bottom > viewport.bottom ? 1 : target.top < viewport.top ? -1 : undefined);
+  const availableMargin = Math.min(margin, viewportHeight - (target.bottom - target.top));
+  const topMargin = side === -1 ? availableMargin : 0;
+  const bottomMargin = side === 1 ? availableMargin : 0;
+  return clamp(
+    0,
+    target.bottom - viewport.bottom + bottomMargin,
+    target.top - viewport.top - topMargin
+  );
+}
+
+export function scrollAdjustmentToCenterCitation(
+  target: VerticalBounds,
+  citation: VerticalBounds,
+  controls: VerticalBounds,
+  viewport: VerticalBounds,
+  passage?: { target: VerticalBounds; citation: VerticalBounds }
+): number {
+  if (target.bottom - target.top > viewport.bottom - viewport.top) {
+    // A citation too tall to center gives way to its destination passage.
+    if (passage) {
+      return scrollAdjustmentToCenterCitation(passage.target, passage.citation, controls, viewport);
+    }
+    if (controls.bottom - controls.top > viewport.bottom - viewport.top) {
+      return controls.top - viewport.top;
+    }
+    return Math.min(
+      Math.max(target.top - viewport.top, controls.bottom - viewport.bottom),
+      controls.top - viewport.top
+    );
+  }
+  const centerAdjustment =
+    (citation.top + citation.bottom - viewport.top - viewport.bottom) / 2;
+  return Math.min(
+    Math.max(centerAdjustment, target.bottom - viewport.bottom),
+    target.top - viewport.top
+  );
+}
+
+/**
+ * How far to scroll when a citation is too tall to show: move the destination
+ * `target` from its `centered` position to show as much of the `neighbor`
+ * passage as possible, keeping `margin` beyond the destination.
+ */
+export function scrollAdjustmentToShowNeighbor(
+  target: VerticalBounds,
+  neighbor: VerticalBounds,
+  viewport: VerticalBounds,
+  centered: number,
+  margin: number
+): number {
+  const spare = viewport.bottom - viewport.top - (target.bottom - target.top);
+  if (spare < 0) return centered;
+  const room = Math.min(margin, spare);
+
+  if (neighbor.top >= target.top) {
+    const limit = target.top - viewport.top - room;
+    if (neighbor.top - limit >= viewport.bottom) return centered;
+    return Math.min(limit, Math.max(centered, neighbor.bottom - viewport.bottom + margin));
+  }
+  const limit = target.bottom - viewport.bottom + room;
+  if (neighbor.bottom - limit <= viewport.top) return centered;
+  return Math.max(limit, Math.min(centered, neighbor.top - viewport.top - margin));
+}
+
 function relativeDifference(left: number, right: number): number {
   return Math.abs(left - right) / Math.max(Math.abs(left), Math.abs(right));
 }

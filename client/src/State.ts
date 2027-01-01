@@ -27,7 +27,7 @@ import {
 import {
   handleNavigationAction,
   isValidQuestionIndex,
-  selectCitation,
+  reselectCitation,
 } from "./state/navigation";
 import { handleAsyncAction } from "./state/async";
 import { handleResizeAction } from "./state/citation-resize";
@@ -103,6 +103,14 @@ export function useLoadForm(formId: number, questionIndex = 0) {
       }
     })();
   }, [dispatch, formId, questionIndex, state]);
+}
+
+// Reverting a review restores the review, not the selection or view.
+function revert(state: LoadedState): State {
+  const { prevState, event } = state.asyncState as AsyncErrorState;
+  return event.type === "updateReview"
+    ? { ...prevState as LoadedState, ux: state.ux, viewer: state.viewer }
+    : prevState;
 }
 
 function initialUXState(
@@ -246,11 +254,11 @@ export function appReducer(prevState: State, action: Action): State {
 
         newState =
           action.type === "asyncRevert"
-            ? (prevState.asyncState as AsyncErrorState).prevState
+            ? revert(prevState)
             : create<LoadedState>(prevState, (state) => {
               if (isResizeMode(state.ux) &&
                 ["reviewCitation", "updateAnswer"].includes(action.type)) {
-                selectCitation(state, state.ux.citationId);
+                reselectCitation(state, state.ux.citationId);
               }
 
               switch (action.type) {
@@ -350,7 +358,6 @@ export function appReducer(prevState: State, action: Action): State {
                 }
 
                 case "reviewCitation":
-                case "errorReviewCitation":
                   handleCitationReviewAction(state, action, prevState);
                   break;
 
@@ -466,7 +473,7 @@ export const useAsyncStateMachine = () => {
           console.log("caught me an error", error);
           dispatch({ type: "asyncError", error: error instanceof Error ? error.message : String(error) });
           document.getSelection()?.empty();
-          dispatch(onError);
+          if (onError) dispatch(onError);
         } finally {
           sending.current = false;
         }

@@ -21,7 +21,7 @@ import {
 } from "../DocumentIntelligence";
 import { citationHighlightsFor, isCitationModified } from "./citations";
 import { asyncHelpers, setAsync } from "./async";
-import { requestControlsReveal, selectCitation } from "./navigation";
+import { requestControlsReveal, reselectCitation } from "./navigation";
 import type { Bounds } from "../di";
 
 function replacePassage(bounds: Bounds[], pageNumber: number, replacement: Bounds[]): Bounds[] {
@@ -192,7 +192,7 @@ export function handleResizeAction(
           state.ux.originalCanonicalBounds
         )
       ) {
-        selectCitation(state, state.ux.citationId);
+        reselectCitation(state, state.ux.citationId);
       } else {
         state.ux = {
           mode: ApplicationMode.ResizePending,
@@ -312,7 +312,7 @@ export function handleResizeAction(
       }
       if (!isCitationModified(citation)) {
         if (state.ux.mode === ApplicationMode.ResizePending) {
-          selectCitation(state, citation.citationId);
+          reselectCitation(state, citation.citationId);
         } else {
           console.warn("Cannot revert an unchanged citation");
         }
@@ -340,7 +340,7 @@ export function handleResizeAction(
     case "errorUpdateBounds":
       if (isResizeMode(state.ux)) break;
       state.ux.questionIndex = action.questionIndex;
-      selectCitation(state, action.citationId);
+      reselectCitation(state, action.citationId);
       break;
   }
 }

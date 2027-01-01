@@ -171,7 +171,7 @@ const SidebarDocument = ({
   selectedCitationId: string | undefined;
 }) => {
   const { dispatchHandler, dispatchUnlessError } = useDispatchHandler();
-  const { isAsyncing } = useAsyncHelper();
+  const { isAsyncing, isError } = useAsyncHelper();
   const dispatch = useDispatchAppState();
 
   return (
@@ -217,12 +217,20 @@ const SidebarDocument = ({
               onClick={dispatchUnlessError({
                 type: "selectCitation",
                 citationId,
+                pageNumber: firstPage,
               })}
               onHover={hovered => dispatch({
                 type: "previewCitation",
                 citationId: hovered ? citationId : undefined,
               })}
               citationId={citationId}
+              onKeyboardFocus={() => {
+                // Focus follows selection, except where that would discard a draft.
+                if (!isError && selectedCitationId !== citationId && !isResizeMode(ux) &&
+                  ux.mode !== ApplicationMode.PendingCitation) {
+                  dispatch({ type: "selectCitation", citationId });
+                }
+              }}
               onKeyDown={event => {
                 if (event.altKey || event.ctrlKey || event.metaKey) return;
                 if (event.key === "Enter" || event.key === " ") {
@@ -266,6 +274,8 @@ const SidebarDocument = ({
                     }
                     return;
                   }
+                  // Never review a citation other than the selected one.
+                  if (selectedCitationId !== citationId) return;
                   dispatch({
                     type: "reviewCitation",
                     citationId,
@@ -400,6 +410,7 @@ const PageGroupHeader = ({
   onClick,
   onHover,
   citationId,
+  onKeyboardFocus,
   onKeyDown,
   children,
 }: {
@@ -411,6 +422,7 @@ const PageGroupHeader = ({
   onClick?: (event: React.MouseEvent) => void;
   onHover: (hovered: boolean) => void;
   citationId: string;
+  onKeyboardFocus: () => void;
   onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => void;
   children: ReactNode;
 }) => (
@@ -421,6 +433,10 @@ const PageGroupHeader = ({
     role="button"
     tabIndex={0}
     data-citation-sidebar-id={citationId}
+    // A click also focuses, but selects through onClick.
+    onFocus={event => {
+      if (event.currentTarget.matches(":focus-visible")) onKeyboardFocus();
+    }}
     onKeyDown={onKeyDown}
     onMouseEnter={() => onHover(true)}
     onMouseLeave={() => onHover(false)}

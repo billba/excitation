@@ -652,6 +652,626 @@ describe("pending citations", () => {
     });
   });
 
+  it.each([
+    { direction: 1, pageTop: 120, bottom: 2, adjustment: 0 },
+    { direction: 1, pageTop: 200, bottom: 2, adjustment: 63 },
+    { direction: 1, pageTop: 40, bottom: 2, adjustment: -20 },
+    { direction: 1, pageTop: 150, bottom: 5, adjustment: 90 },
+    { direction: 1, pageTop: 428, bottom: 2, adjustment: 336 },
+    { direction: -1, pageTop: 120, bottom: 2, adjustment: 0 },
+    { direction: -1, pageTop: 200, bottom: 2, adjustment: 47 },
+    { direction: -1, pageTop: 40, bottom: 2, adjustment: -36 },
+    { direction: -1, pageTop: 150, bottom: 5, adjustment: 90 },
+    { direction: -1, pageTop: -244, bottom: 2, adjustment: -336 },
+  ])("reveals a passage with directional spacing (direction $direction, page top $pageTop, bottom $bottom)", ({
+    direction, pageTop, bottom, adjustment,
+  }) => {
+    const page = doc.di.analyzeResult.pages[0];
+    const document: FormDocument = {
+      ...doc,
+      pages: 3,
+      di: {
+        ...doc.di,
+        analyzeResult: {
+          ...doc.di.analyzeResult,
+          pages: [1, 2, 3].map(pageNumber => ({ ...page, pageNumber })),
+        },
+      },
+    };
+    const citation: Citation = {
+      citationId: "continued", documentId: 1, excerpt: "continued",
+      review: Review.Unreviewed,
+      bounds: [
+        { pageNumber: 1, polygon: [1, 1, 2, 1, 2, 2, 1, 2] },
+        { pageNumber: 2, polygon: [1, 1, 2, 1, 2, bottom, 1, bottom] },
+        { pageNumber: 3, polygon: [1, 1, 2, 1, 2, 2, 1, 2] },
+      ],
+    };
+    store = createStore();
+    store.set(stateAtom, { type: "loadForm" });
+    store.set(stateAtom, {
+      type: "loadFormSuccess", questionIndex: 0, docs: [document],
+      form: {
+        metadata: { formId: 1, formName: "test", templateName: "test" },
+        questions: [{ questionId: 1, text: "Question", citations: [citation] }],
+      },
+    });
+    setPdfMetadata(store, document);
+    store.set(stateAtom, { type: "selectCitation", citationId: citation.citationId });
+    if (direction === -1) {
+      store.set(stateAtom, { type: "setCurrentPassage", citationId: citation.citationId, pageNumber: 3 });
+    }
+    store.set(stateAtom, { type: direction === 1 ? "nextCitationPage" : "prevCitationPage" });
+    expect(loadedState().viewer.sourceReveal).toMatchObject({
+      pageNumber: 2, passageOnly: true, passageDirection: direction,
+    });
+
+    const floater = { getBoundingClientRect: () => ({ top: pageTop + 40, bottom: pageTop + 72 }) };
+    const layer = {
+      dataset: { citationId: citation.citationId },
+      querySelector: () => floater,
+    };
+    const slot = {
+      getBoundingClientRect: () => ({ top: pageTop, bottom: pageTop + 792 }),
+      querySelectorAll: () => [layer],
+    };
+    const scrollRoot = {
+      scrollTop: 1000,
+      getBoundingClientRect: () => ({ top: 0, bottom: 300 }),
+      querySelector: () => ({ getBoundingClientRect: () => ({ height: 100 }) }),
+    };
+    viewerHookRefs[0].current = {
+      parentElement: scrollRoot,
+      querySelector: (selector: string) => selector.includes('data-page-number="3"')
+        ? { getBoundingClientRect: () => ({ top: 5000, bottom: 5792 }) }
+        : selector.includes('data-page-number="1"')
+          ? { getBoundingClientRect: () => ({ top: pageTop - 808, bottom: pageTop - 16 }) }
+          : slot,
+    };
+    vi.mocked(useEffect).mockReset();
+    renderViewer();
+    vi.mocked(useEffect).mock.calls[1][0]();
+    expect(scrollRoot.scrollTop).toBe(1000 + adjustment);
+  });
+
+  it.each<{ action: Action; from: number; to: number; direction: -1 | 1 }>([
+    { action: { type: "nextCitationPage" }, from: 1, to: 2, direction: 1 },
+    { action: { type: "prevCitationPage" }, from: 2, to: 1, direction: -1 },
+    { action: { type: "setCurrentPassage", citationId: "continued", pageNumber: 2, reveal: true }, from: 1, to: 2, direction: 1 },
+    { action: { type: "setCurrentPassage", citationId: "continued", pageNumber: 1, reveal: true }, from: 2, to: 1, direction: -1 },
+    { action: { type: "selectCitation", citationId: "continued", pageNumber: 2 }, from: 1, to: 2, direction: 1 },
+    { action: { type: "selectCitation", citationId: "continued", pageNumber: 1 }, from: 2, to: 1, direction: -1 },
+    { action: { type: "selectCitation", citationId: "continued", pageNumber: 1, focusPassage: true }, from: 2, to: 1, direction: -1 },
+  ])("requests a directional passage reveal for $action.type from $from", ({ action, from, to, direction }) => {
+    const citation: Citation = {
+      citationId: "continued", documentId: 1, excerpt: "continued",
+      review: Review.Unreviewed,
+      bounds: [
+        { pageNumber: 1, polygon: [1, 1, 2, 1, 2, 2, 1, 2] },
+        { pageNumber: 2, polygon: [1, 1, 2, 1, 2, 2, 1, 2] },
+      ],
+    };
+    const { metadata, questions } = loadedState();
+    store = createStore();
+    store.set(stateAtom, { type: "loadForm" });
+    store.set(stateAtom, {
+      type: "loadFormSuccess", questionIndex: 0, docs: [doc],
+      form: { metadata, questions: [{ ...questions[0], citations: [citation] }] },
+    });
+    setPdfMetadata(store, doc);
+    store.set(stateAtom, { type: "selectCitation", citationId: citation.citationId });
+    expect(loadedState().viewer.sourceReveal?.passageOnly).toBe(true);
+    if (from === 2) {
+      store.set(stateAtom, { type: "setCurrentPassage", citationId: citation.citationId, pageNumber: 2 });
+    }
+    store.set(stateAtom, action);
+    expect(loadedState().viewer.sourceReveal).toMatchObject({
+      citationId: citation.citationId, pageNumber: to, passageOnly: true, passageDirection: direction,
+    });
+    if (action.type === "selectCitation" && action.focusPassage) {
+      store.set(stateAtom, { type: "setCurrentPassage", citationId: citation.citationId, pageNumber: to, reveal: true });
+      expect(loadedState().viewer.sourceReveal?.passageDirection).toBe(direction);
+    }
+  });
+
+  it("requests a passage reveal when clicking another passage of the selected citation", () => {
+    const page = doc.di.analyzeResult.pages[0];
+    const document: FormDocument = {
+      ...doc,
+      di: {
+        ...doc.di,
+        analyzeResult: {
+          ...doc.di.analyzeResult,
+          pages: [page, { ...page, pageNumber: 2 }],
+        },
+      },
+    };
+    const citation: Citation = {
+      citationId: "continued", documentId: 1, excerpt: "continued",
+      review: Review.Unreviewed,
+      bounds: [1, 2].map(pageNumber => ({
+        pageNumber, polygon: [1, 1, 2, 1, 2, 2, 1, 2],
+      })),
+    };
+    store = createStore();
+    store.set(stateAtom, { type: "loadForm" });
+    store.set(stateAtom, {
+      type: "loadFormSuccess", questionIndex: 0, docs: [document],
+      form: {
+        metadata: { formId: 1, formName: "test", templateName: "test" },
+        questions: [{ questionId: 1, text: "Question", citations: [citation] }],
+      },
+    });
+    setPdfMetadata(store, document);
+    store.set(stateAtom, { type: "selectCitation", citationId: citation.citationId });
+    const slot = {
+      dataset: { pageNumber: "2" },
+      getBoundingClientRect: () => ({ left: 0, top: 0 }),
+    };
+    viewerHookRefs[0].current = { querySelector: () => slot };
+    renderViewer().props.onMouseDown({
+      clientX: 100, clientY: 100, button: 0,
+      target: { closest: () => slot },
+    });
+    renderViewer().props.onMouseUp();
+    expect(loadedState().viewer.sourceReveal).toMatchObject({
+      citationId: citation.citationId, pageNumber: 2, passageOnly: true,
+      origin: [{ pageNumber: 1 }],
+    });
+  });
+
+  it.each([
+    { sourceTop: 1, targetTop: 4, direction: 1, adjustment: 79, via: "sidebar" },
+    { sourceTop: 4, targetTop: 1, direction: -1, adjustment: -76, via: "sidebar" },
+    { sourceTop: 1, targetTop: 4, direction: 1, adjustment: 79, via: "document" },
+    { sourceTop: 4, targetTop: 1, direction: -1, adjustment: -76, via: "document" },
+    { sourceTop: 4, targetTop: 1, direction: -1, adjustment: -76, via: "keyboard" },
+  ])("reveals another citation via $via in direction $direction", ({
+    sourceTop, targetTop, direction, adjustment, via,
+  }) => {
+    const makeCitation = (citationId: string, top: number): Citation => ({
+      citationId, documentId: 1, excerpt: citationId, review: Review.Unreviewed,
+      bounds: [{ pageNumber: 1, polygon: [1, top, 2, top, 2, top + 1, 1, top + 1] }],
+    });
+    const source = makeCitation("source", sourceTop);
+    const target = makeCitation("target", targetTop);
+    target.bounds!.push({ pageNumber: 2, polygon: [1, 1, 2, 1, 2, 2, 1, 2] });
+    store = createStore();
+    store.set(stateAtom, { type: "loadForm" });
+    store.set(stateAtom, {
+      type: "loadFormSuccess", questionIndex: 0, docs: [doc],
+      form: {
+        metadata: { formId: 1, formName: "test", templateName: "test" },
+        questions: [{ questionId: 1, text: "Question", citations: [source, target] }],
+      },
+    });
+    setPdfMetadata(store, doc);
+    store.set(stateAtom, { type: "selectCitation", citationId: source.citationId });
+    if (via === "keyboard") {
+      store.set(stateAtom, { type: "previewCitation", citationId: source.citationId, passagePage: 1 });
+    }
+
+    if (via === "document") {
+      const slot = {
+        dataset: { pageNumber: "1" },
+        getBoundingClientRect: () => ({ left: 0, top: 0 }),
+      };
+      viewerHookRefs[0].current = { querySelector: () => slot };
+      renderViewer().props.onMouseDown({
+        clientX: 108, clientY: targetTop * 72 + 10, button: 0,
+        target: { closest: () => slot },
+      });
+      renderViewer().props.onMouseUp();
+    } else {
+      updateHooks();
+      const sidebarDocument = findElement(Sidebar(), element =>
+        typeof element.type === "function" && element.type.name === "SidebarDocument");
+      if (!sidebarDocument) throw new Error("Missing sidebar document");
+      const targetGroup = findElement(renderComponent(sidebarDocument), element =>
+        typeof element.type === "function" &&
+        element.type.name === "PageGroupHeader" &&
+        element.props.citationId === target.citationId);
+      if (!targetGroup) throw new Error("Missing target sidebar citation");
+      if (via === "keyboard") {
+        targetGroup.props.onKeyDown({ key: "Enter", preventDefault: vi.fn() });
+      } else {
+        targetGroup.props.onClick({ stopPropagation: vi.fn() });
+      }
+    }
+
+    expect(loadedState().viewer.sourceReveal).toMatchObject({
+      citationId: target.citationId, pageNumber: 1,
+      passageOnly: true, passageDirection: direction,
+    });
+    updateHooks();
+    const overlay = CitationOverlay({
+      pageNumber: 1, pageWidth: 576, pageHeight: 792,
+      transform: { scaleX: 72, scaleY: 72, sourceWidth: 8, sourceHeight: 11 },
+      citationInteractionsEnabled: true,
+    });
+    const targetLayer = findElement(overlay, element => element.props["data-citation-id"] === target.citationId);
+    expect(findElement(targetLayer, element => element.props.id === "floater")).toBeDefined();
+
+    const floater = {
+      getBoundingClientRect: () => ({ top: targetTop * 72 - 32, bottom: targetTop * 72 }),
+    };
+    const layer = { dataset: { citationId: target.citationId }, querySelector: () => floater };
+    const slot = {
+      getBoundingClientRect: () => ({ top: 0, bottom: 792 }),
+      querySelectorAll: () => [layer],
+      querySelector: () => ({ focus: vi.fn() }),
+    };
+    const scrollRoot = {
+      scrollTop: 1000,
+      getBoundingClientRect: () => ({ top: 0, bottom: 300 }),
+      querySelector: () => ({ getBoundingClientRect: () => ({ height: 100 }) }),
+    };
+    viewerHookRefs[0].current = {
+      parentElement: scrollRoot,
+      querySelector: (selector: string) => selector.includes('data-page-number="2"')
+        ? { getBoundingClientRect: () => ({ top: 5000, bottom: 5792 }) }
+        : slot,
+    };
+    vi.mocked(useEffect).mockReset();
+    renderViewer();
+    vi.mocked(useEffect).mock.calls[1][0]();
+    expect(scrollRoot.scrollTop).toBe(1000 + adjustment);
+  });
+
+  it("uses page order between citations and no direction across documents", () => {
+    const source: Citation = {
+      citationId: "source", documentId: 1, excerpt: "source", review: Review.Unreviewed,
+      bounds: [{ pageNumber: 1, polygon: [1, 4, 2, 4, 2, 5, 1, 5] }],
+    };
+    const later: Citation = {
+      citationId: "later", documentId: 1, excerpt: "later", review: Review.Unreviewed,
+      bounds: [{ pageNumber: 2, polygon: [1, 1, 2, 1, 2, 2, 1, 2] }],
+    };
+    const otherDocument = { ...later, citationId: "other-document", documentId: 2 };
+    store = createStore();
+    store.set(stateAtom, { type: "loadForm" });
+    store.set(stateAtom, {
+      type: "loadFormSuccess", questionIndex: 0, docs: [doc, { ...doc, documentId: 2 }],
+      form: {
+        metadata: { formId: 1, formName: "test", templateName: "test" },
+        questions: [{ questionId: 1, text: "Question", citations: [source, later, otherDocument] }],
+      },
+    });
+    setPdfMetadata(store, doc);
+    store.set(stateAtom, { type: "selectCitation", citationId: source.citationId });
+    store.set(stateAtom, { type: "selectCitation", citationId: later.citationId });
+    expect(loadedState().viewer.sourceReveal).toMatchObject({
+      citationId: later.citationId, passageOnly: true, passageDirection: 1,
+    });
+    store.set(stateAtom, { type: "selectCitation", citationId: source.citationId });
+    expect(loadedState().viewer.sourceReveal?.passageDirection).toBe(-1);
+    store.set(stateAtom, { type: "selectCitation", citationId: otherDocument.citationId });
+    expect(loadedState().viewer.sourceReveal).toMatchObject({
+      citationId: otherDocument.citationId, passageOnly: true, passageDirection: undefined,
+    });
+  });
+
+  it.each([
+    { context: "none", pageTop: 0, adjustment: 124, centered: true, keyboard: false },
+    { context: "none", pageTop: 0, adjustment: 124, centered: true, keyboard: true },
+    { context: "other-document", pageTop: 0, adjustment: 124, centered: true, keyboard: false },
+    // The source's last line and the whole destination cannot both fit, so center.
+    { context: "selected", pageTop: 211, adjustment: 335, centered: false, keyboard: false },
+    { context: "selected", pageTop: 212, adjustment: 336, centered: false, keyboard: false },
+    // Moving down: both fit, so keep the source's last line in view.
+    { context: "selected", pageTop: 200, viewportBottom: 358, adjustment: 205, centered: false, keyboard: false },
+    { context: "selected", pageTop: 200, viewportBottom: 374, adjustment: 205, centered: false, keyboard: false },
+    { context: "selected", pageTop: 200, viewportBottom: 357, adjustment: 295.5, centered: false, keyboard: false },
+    // Moving up: the same for the source's first line.
+    { context: "selected", sourceTop: 7, pageTop: -300, viewportBottom: 387, adjustment: -144, centered: false, keyboard: false },
+    { context: "selected", sourceTop: 7, pageTop: -300, viewportBottom: 410, adjustment: -160, centered: false, keyboard: false },
+    { context: "selected", sourceTop: 7, pageTop: -300, viewportBottom: 386, adjustment: -219, centered: false, keyboard: false },
+    // Scrolled away from the source, or with the destination already showing:
+    // still bring both into view.
+    { context: "selected", pageTop: -100, viewportBottom: 410, adjustment: -95, centered: false, keyboard: false },
+    { context: "selected", sourceTop: 7, pageTop: 100, viewportBottom: 410, adjustment: 233, centered: false, keyboard: false },
+    // Too tall, with the next passage too far to show: still keep the place.
+    { context: "selected", pageTop: 200, viewportBottom: 358, adjustment: 205, centered: false, keyboard: false, farPassage: true },
+  ])("reveals a sidebar citation from $context at page top $pageTop", ({
+    context, pageTop, adjustment, centered, keyboard, viewportBottom = 300, sourceTop = 1,
+    farPassage,
+  }) => {
+    const source: Citation = {
+      citationId: "source", documentId: 1, excerpt: "source", review: Review.Unreviewed,
+      bounds: [0, 0.5].map(line => {
+        const top = sourceTop + line;
+        return { pageNumber: 1, polygon: [1, top, 2, top, 2, top + 0.5, 1, top + 0.5] };
+      }),
+    };
+    const target: Citation = {
+      citationId: "target", documentId: context === "other-document" ? 2 : 1,
+      excerpt: "target", review: Review.Unreviewed,
+      bounds: (farPassage ? [1, 2] : [1]).map(pageNumber => ({
+        pageNumber, polygon: [1, 4, 2, 4, 2, 5, 1, 5],
+      })),
+    };
+    const page = doc.di.analyzeResult.pages[0];
+    const firstDocument: FormDocument = farPassage
+      ? {
+          ...doc,
+          di: {
+            ...doc.di,
+            analyzeResult: {
+              ...doc.di.analyzeResult,
+              pages: [page, { ...page, pageNumber: 2 }],
+            },
+          },
+        }
+      : doc;
+    const secondDocument = { ...doc, documentId: 2 };
+    store = createStore();
+    store.set(stateAtom, { type: "loadForm" });
+    store.set(stateAtom, {
+      type: "loadFormSuccess", questionIndex: 0, docs: [firstDocument, secondDocument],
+      form: {
+        metadata: { formId: 1, formName: "test", templateName: "test" },
+        questions: [{ questionId: 1, text: "Question", citations: [source, target] }],
+      },
+    });
+    setPdfMetadata(store, firstDocument);
+    if (context === "none") {
+      store.set(stateAtom, { type: "selectCitation" });
+    } else {
+      store.set(stateAtom, { type: "selectCitation", citationId: source.citationId });
+    }
+
+    updateHooks();
+    const sidebarDocument = findElement(Sidebar(), element =>
+      typeof element.type === "function" &&
+      element.type.name === "SidebarDocument" &&
+      element.props.group.doc.documentId === target.documentId);
+    if (!sidebarDocument) throw new Error("Missing sidebar document");
+    const targetGroup = findElement(renderComponent(sidebarDocument), element =>
+      typeof element.type === "function" &&
+      element.type.name === "PageGroupHeader" &&
+      element.props.citationId === target.citationId);
+    if (!targetGroup) throw new Error("Missing target sidebar citation");
+    if (keyboard) {
+      targetGroup.props.onKeyDown({ key: "Enter", preventDefault: vi.fn() });
+    } else {
+      targetGroup.props.onClick({ stopPropagation: vi.fn() });
+    }
+    if (context === "other-document") setPdfMetadata(store, secondDocument);
+    expect(loadedState().viewer.sourceReveal).toMatchObject({
+      citationId: target.citationId,
+      passageOnly: true,
+      centerOnReveal: centered ? true : undefined,
+    });
+
+    const floater = {
+      getBoundingClientRect: () => ({ top: pageTop + 256, bottom: pageTop + 288 }),
+    };
+    const layer = { dataset: { citationId: target.citationId }, querySelector: () => floater };
+    const focus = vi.fn(() => {
+      store.set(stateAtom, {
+        type: "setCurrentPassage", citationId: target.citationId, pageNumber: 1, reveal: true,
+      });
+    });
+    const slot = {
+      getBoundingClientRect: () => ({ top: pageTop, bottom: pageTop + 792 }),
+      querySelectorAll: () => [layer],
+      querySelector: () => ({ focus }),
+    };
+    const scrollRoot = {
+      scrollTop: 1000,
+      getBoundingClientRect: () => ({ top: 0, bottom: viewportBottom }),
+      querySelector: () => ({ getBoundingClientRect: () => ({ height: 100 }) }),
+    };
+    viewerHookRefs[0].current = {
+      parentElement: scrollRoot,
+      querySelector: (selector: string) => selector.includes('data-page-number="2"')
+        ? { getBoundingClientRect: () => ({ top: pageTop + 808, bottom: pageTop + 1600 }) }
+        : slot,
+    };
+    vi.mocked(useEffect).mockReset();
+    renderViewer();
+    vi.mocked(useEffect).mock.calls[1][0]();
+    expect(scrollRoot.scrollTop).toBe(1000 + adjustment);
+    if (keyboard) {
+      expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+      expect(loadedState().viewer.sourceReveal).toMatchObject({
+        centerOnReveal: true, citationSelection: true,
+      });
+    }
+  });
+
+  it.each([
+    { viewportBottom: 1500, targetPage: 1, adjustment: -288 },
+    { viewportBottom: 300, targetPage: 1, adjustment: -92 },
+    { viewportBottom: 1500, targetPage: 2, adjustment: -288 },
+    { viewportBottom: 300, targetPage: 2, adjustment: 716 },
+    // Tall enough for the next passage to appear below the destination.
+    { viewportBottom: 1000, targetPage: 1, adjustment: -76 },
+    // Reselected just off-screen, less than a viewport away.
+    { viewportBottom: 300, targetPage: 1, shift: -100, adjustment: -192 },
+    // Just off-screen, so centered even though it is less than a viewport away.
+    { viewportBottom: 1100, targetPage: 1, shift: 1100, adjustment: 1012 },
+    // The chosen passage is off-screen but the whole citation is not.
+    { viewportBottom: 1100, targetPage: 1, shift: -100, adjustment: -176 },
+    // Partly showing and the whole citation fits, so all of it is shown.
+    { viewportBottom: 1100, targetPage: 1, shift: 220, adjustment: 91 },
+  ])("reveals citation page $targetPage in a viewport ending at $viewportBottom", ({
+    viewportBottom, targetPage, shift = 0, adjustment,
+  }) => {
+    const page = doc.di.analyzeResult.pages[0];
+    const document: FormDocument = {
+      ...doc,
+      di: {
+        ...doc.di,
+        analyzeResult: {
+          ...doc.di.analyzeResult,
+          pages: [page, { ...page, pageNumber: 2 }],
+        },
+      },
+    };
+    const citation: Citation = {
+      citationId: "multi-page", documentId: 1, excerpt: "multi-page",
+      review: Review.Unreviewed,
+      bounds: [1, 2].map(pageNumber => ({
+        pageNumber, polygon: [1, 1, 2, 1, 2, 2, 1, 2],
+      })),
+    };
+    store = createStore();
+    store.set(stateAtom, { type: "loadForm" });
+    store.set(stateAtom, {
+      type: "loadFormSuccess", questionIndex: 0, docs: [document],
+      form: {
+        metadata: { formId: 1, formName: "test", templateName: "test" },
+        questions: [{ questionId: 1, text: "Question", citations: [citation] }],
+      },
+    });
+    setPdfMetadata(store, document);
+    store.set(stateAtom, { type: "selectCitation" });
+    store.set(stateAtom, { type: "selectCitation", citationId: citation.citationId, pageNumber: targetPage });
+    if (shift) store.set(stateAtom, { type: "selectCitation", citationId: citation.citationId });
+
+    const targetPageTop = (targetPage === 1 ? 0 : 808) + shift;
+    const floater = {
+      getBoundingClientRect: () => ({ top: targetPageTop + 40, bottom: targetPageTop + 72 }),
+    };
+    const layer = { dataset: { citationId: citation.citationId }, querySelector: () => floater };
+    const firstSlot = {
+      getBoundingClientRect: () => ({ top: shift, bottom: shift + 792 }),
+      querySelectorAll: () => [layer],
+    };
+    const secondSlot = {
+      getBoundingClientRect: () => ({ top: shift + 808, bottom: shift + 1600 }),
+      querySelectorAll: () => [layer],
+    };
+    const scrollRoot = {
+      scrollTop: 1000,
+      getBoundingClientRect: () => ({ top: 0, bottom: viewportBottom }),
+      querySelector: () => ({ getBoundingClientRect: () => ({ height: 100 }) }),
+    };
+    viewerHookRefs[0].current = {
+      parentElement: scrollRoot,
+      querySelector: (selector: string) => selector.includes('data-page-number="2"')
+        ? secondSlot
+        : firstSlot,
+    };
+    vi.mocked(useEffect).mockReset();
+    renderViewer();
+    vi.mocked(useEffect).mock.calls[1][0]();
+    expect(scrollRoot.scrollTop).toBe(1000 + adjustment);
+  });
+
+  it("uses citation positions when navigating to a citation in another question", () => {
+    const citation = (citationId: string, top: number): Citation => ({
+      citationId, documentId: 1, excerpt: citationId, review: Review.Unreviewed,
+      bounds: [{ pageNumber: 1, polygon: [1, top, 2, top, 2, top + 1, 1, top + 1] }],
+    });
+    store = createStore();
+    store.set(stateAtom, { type: "loadForm" });
+    store.set(stateAtom, {
+      type: "loadFormSuccess", questionIndex: 0, docs: [doc],
+      form: {
+        metadata: { formId: 1, formName: "test", templateName: "test" },
+        questions: [
+          { questionId: 1, text: "First", citations: [citation("source", 4)] },
+          { questionId: 2, text: "Second", citations: [citation("target", 1)] },
+        ],
+      },
+    });
+    setPdfMetadata(store, doc);
+    store.set(stateAtom, { type: "nextQuestion" });
+    expect(loadedState().viewer.sourceReveal).toMatchObject({
+      citationId: "target", passageOnly: true, passageDirection: -1,
+    });
+  });
+
+  it("shows the top of the page when browsing to a cited page", () => {
+    store.set(stateAtom, { type: "selectCitation", citationId: "other" });
+    store.set(stateAtom, { type: "goto", pageNumber: 1 });
+    expect(loadedState().ux).toMatchObject({ citationId: "other" });
+    expect(loadedState().viewer.sourceReveal).toMatchObject({
+      pageNumber: 1, citationId: undefined, passageOnly: undefined,
+    });
+  });
+
+  it("keeps raw page navigation available when PDF and analysis page counts differ", () => {
+    const citation: Citation = {
+      citationId: "continued", documentId: 1, excerpt: "continued",
+      review: Review.Unreviewed,
+      bounds: [1, 2].map(pageNumber => ({
+        pageNumber, polygon: [1, 1, 2, 1, 2, 2, 1, 2],
+      })),
+    };
+    const { metadata, questions } = loadedState();
+    store = createStore();
+    store.set(stateAtom, { type: "loadForm" });
+    store.set(stateAtom, {
+      type: "loadFormSuccess", questionIndex: 0, docs: [doc],
+      form: { metadata, questions: [{ ...questions[0], citations: [citation] }] },
+    });
+    setPdfMetadata(store, doc);
+    store.set(stateAtom, { type: "selectCitation", citationId: citation.citationId });
+    store.set(stateAtom, {
+      type: "setPdfPageMetadata",
+      documentId: 1,
+      pageCount: 3,
+      pages: [1, 2, 3].map(pageNumber => ({
+        pageNumber, width: 576, height: 792, rotation: 0,
+      })),
+    });
+    store.set(stateAtom, { type: "goto", pageNumber: 2 });
+    expect(loadedState().viewer.sourceReveal).toMatchObject({
+      pageNumber: 2, citationId: undefined, passageOnly: undefined,
+    });
+  });
+
+  it("returns to the first passage when the selected sidebar citation is clicked", () => {
+    const { metadata, questions } = loadedState();
+    const citation: Citation = {
+      citationId: "continued", documentId: 1, excerpt: "continued",
+      review: Review.Unreviewed,
+      bounds: [1, 2].map(pageNumber => ({
+        pageNumber, polygon: [1, 1, 2, 1, 2, 2, 1, 2],
+      })),
+    };
+    store = createStore();
+    store.set(stateAtom, { type: "loadForm" });
+    store.set(stateAtom, {
+      type: "loadFormSuccess", questionIndex: 0, docs: [doc],
+      form: { metadata, questions: [{ ...questions[0], citations: [citation] }] },
+    });
+    setPdfMetadata(store, doc);
+    store.set(stateAtom, { type: "setCurrentPassage", citationId: "continued", pageNumber: 2 });
+    updateHooks();
+    const header = findElementInComponent(Sidebar(), "SidebarDocument", element =>
+      element.props.citationId === "continued")!;
+    header.props.onClick({ stopPropagation: vi.fn() });
+    expect(loadedState().viewer.sourceReveal).toMatchObject({
+      pageNumber: 1, passageDirection: -1, citationSelection: true,
+    });
+  });
+
+  it("selects a sidebar citation on keyboard focus, but not on click focus", () => {
+    const { metadata, questions } = loadedState();
+    const first = questions[0].citations[0];
+    store = createStore();
+    store.set(stateAtom, { type: "loadForm" });
+    store.set(stateAtom, {
+      type: "loadFormSuccess", questionIndex: 0, docs: [doc],
+      form: { metadata, questions: [{ ...questions[0], citations: [first, { ...first, citationId: "second" }] }] },
+    });
+    const focus = (keyboard: boolean) => {
+      updateHooks();
+      const header = findElementInComponent(Sidebar(), "SidebarDocument", element =>
+        element.props.citationId === "second")!;
+      renderComponent(header).props.onFocus({ currentTarget: { matches: () => keyboard } });
+    };
+
+    focus(false);
+    expect(loadedState().ux).toMatchObject({ citationId: "other" });
+    focus(true);
+    expect(loadedState().ux).toMatchObject({ citationId: "second" });
+  });
+
   it("reverts an optimistic review to the state before the save", () => {
     const previous = loadedState();
     store.set(stateAtom, {
@@ -664,15 +1284,38 @@ describe("pending citations", () => {
 
     store.set(stateAtom, { type: "asyncLoading" });
     store.set(stateAtom, { type: "asyncError", error: "Save failed" });
-    store.set(stateAtom, {
-      type: "errorReviewCitation",
-      questionIndex: 0,
-      citationId: "other",
-    });
     store.set(stateAtom, { type: "asyncRevert" });
 
-    expect(loadedState()).toBe(previous);
+    expect(loadedState()).toEqual(previous);
     expect(loadedState().questions[0].citations[0].review).toBe(Review.Unreviewed);
+  });
+
+  it.each(["asyncRevert", "asyncRetry"] as const)("never navigates on review, failure or %s", outcome => {
+    const { metadata, questions } = loadedState();
+    const first = questions[0].citations[0];
+    store = createStore();
+    store.set(stateAtom, { type: "loadForm" });
+    store.set(stateAtom, {
+      type: "loadFormSuccess", questionIndex: 0, docs: [doc],
+      form: { metadata, questions: [{ ...questions[0], citations: [first, { ...first, citationId: "second" }] }] },
+    });
+    const selected = loadedState();
+    store.set(stateAtom, { type: "reviewCitation", citationId: "second", review: Review.Approved });
+    expect(loadedState().ux).toEqual(selected.ux);
+    expect(loadedState().viewer).toEqual(selected.viewer);
+
+    store.set(stateAtom, { type: "asyncLoading" });
+    store.set(stateAtom, { type: "asyncError", error: "Save failed" });
+    store.set(stateAtom, { type: "selectCitation", citationId: "second" });
+    const moved = loadedState();
+    store.set(stateAtom, { type: outcome });
+    if (outcome === "asyncRetry") {
+      store.set(stateAtom, { type: "asyncLoading" });
+      store.set(stateAtom, { type: "asyncSuccess" });
+    }
+
+    expect(loadedState().ux).toEqual(moved.ux);
+    expect(loadedState().viewer).toEqual(moved.viewer);
   });
 
   describe("saved citation resizing", () => {
@@ -1358,6 +2001,7 @@ describe("pending citations", () => {
           ],
         }]);
         expect(loaded().questions[0].citations).toHaveLength(1);
+        expect(loaded().viewer.sourceReveal).toEqual(saving.viewer.sourceReveal);
         expect(loaded().questions[0].citations[0]).toEqual({
           ...originalWithBaseline, bounds: body[0].bounds, excerpt: body[0].excerpt, review: Review.Approved,
         });
@@ -1649,7 +2293,9 @@ describe("pending citations", () => {
     store.set(stateAtom, { type: "confirmSelection" });
     expect(loadedState().asyncState).toEqual(pending);
     store.set(stateAtom, { type: "asyncLoading" });
+    const saving = loadedState().viewer.sourceReveal;
     store.set(stateAtom, { type: "asyncSuccess" });
+    expect(loadedState().viewer.sourceReveal).toEqual(saving);
     expect(loadedState().questions[0].citations).toHaveLength(2);
     expect(loadedState().ux).toMatchObject({
       mode: ApplicationMode.ViewingCitation, citationId: pending.event.citationId,
@@ -1868,6 +2514,7 @@ describe("pending citations", () => {
       citationId: "pending",
       pageNumber: 1,
       polygons: [[1, 1, 2, 1, 2, 2, 1, 2]],
+      passageOnly: true,
     });
     expect(loadedState().asyncState.status).toBe("idle");
   });

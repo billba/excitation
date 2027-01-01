@@ -8,7 +8,7 @@ import {
   LoadedState,
 } from "../Types";
 import { getCitation } from "../StateUtils";
-import { removeCitation, selectCitation } from "./navigation";
+import { removeCitation, reselectCitation } from "./navigation";
 
 export const asyncHelpers = (asyncState: AsyncState) => {
   const isAsyncing = asyncState.status !== "idle";
@@ -19,7 +19,7 @@ export const asyncHelpers = (asyncState: AsyncState) => {
 export function setAsync(
   state: LoadedState,
   prevState: LoadedState,
-  { event, onError }: { event: Event; onError: Action }
+  { event, onError }: { event: Event; onError?: Action }
 ) {
   state.asyncState = { status: "pending", prevState, event, onError };
 }
@@ -64,7 +64,7 @@ export function handleAsyncAction(
         citation.bounds = event.bounds;
         citation.excerpt = event.excerpt!;
         citation.review = event.review!;
-        selectCitation(state, event.citationId);
+        reselectCitation(state, event.citationId);
       }
 
       if (event.type === "addCitation") {
@@ -88,7 +88,7 @@ export function handleAsyncAction(
         };
         question.citations.push(citation);
         if (state.ux.mode === ApplicationMode.PendingCitation) {
-          selectCitation(state, citation.citationId);
+          reselectCitation(state, citation.citationId);
         }
       }
 
@@ -100,6 +100,7 @@ export function handleAsyncAction(
       console.log("async success", uxAtError);
       if (
         uxAtError &&
+        event.type !== "updateReview" &&
         !isAddingCitation &&
         !isSavingResize &&
         event.type !== "deleteCitation"

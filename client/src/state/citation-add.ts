@@ -11,7 +11,7 @@ import {
 import type { Point } from "../di";
 import { createCitationId } from "../Utility";
 import { asyncHelpers, setAsync } from "./async";
-import { requestControlsReveal, selectCitation } from "./navigation";
+import { requestControlsReveal, reselectCitation } from "./navigation";
 
 export type SelectionAction =
   | {
@@ -163,7 +163,7 @@ export function handleSelectionAction(
         action.type === "discardPendingCitation" &&
         isResizeMode(state.ux)
       ) {
-        selectCitation(state, state.ux.citationId);
+        reselectCitation(state, state.ux.citationId);
         break;
       }
 
@@ -206,7 +206,7 @@ export function handleSelectionAction(
     }
 
     case "errorDeleteCitation":
-      if (!isResizeMode(state.ux)) selectCitation(state, action.citationId);
+      if (!isResizeMode(state.ux)) reselectCitation(state, action.citationId);
       break;
 
     case "cancelSelection": {

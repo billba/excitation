@@ -8,6 +8,9 @@ import {
   pageNumbersInRenderWindow,
   pointOnPage,
   scrollAdjustmentToReveal,
+  scrollAdjustmentToCenterCitation,
+  scrollAdjustmentToShowNeighbor,
+  scrollAdjustmentToRevealPassage,
   validCitationPolygonsForPage,
 } from "./viewerGeometry";
 
@@ -74,6 +77,102 @@ describe("viewer page geometry", () => {
 
     it("stays put when controls and citation are fully visible", () => {
       expect(reveal(102, 298)).toBe(0);
+    });
+
+    describe("centering a citation", () => {
+      const viewport = { top: 100, bottom: 300 };
+
+      it("centers the citation while keeping its controls visible", () => {
+        expect(scrollAdjustmentToCenterCitation(
+          { top: 180, bottom: 243 }, { top: 200, bottom: 240 },
+          { top: 180, bottom: 200 }, viewport
+        )).toBe(20);
+        expect(scrollAdjustmentToCenterCitation(
+          { top: 100, bottom: 293 }, { top: 132, bottom: 290 },
+          { top: 100, bottom: 132 }, viewport
+        )).toBe(0);
+      });
+
+      it("prioritizes the controls and citation top if the citation does not fit", () => {
+        expect(scrollAdjustmentToCenterCitation(
+          { top: 150, bottom: 500 }, { top: 180, bottom: 500 },
+          { top: 150, bottom: 180 }, viewport
+        )).toBe(50);
+        expect(scrollAdjustmentToCenterCitation(
+          { top: 150, bottom: 500 }, { top: 150, bottom: 500 },
+          { top: 450, bottom: 480 }, viewport
+        )).toBe(180);
+      });
+
+      it("centers the destination passage when only it fits", () => {
+        expect(scrollAdjustmentToCenterCitation(
+          { top: 150, bottom: 700 }, { top: 180, bottom: 700 },
+          { top: 450, bottom: 480 }, viewport,
+          { target: { top: 450, bottom: 540 }, citation: { top: 480, bottom: 540 } }
+        )).toBe(310);
+      });
+    });
+
+    describe("showing a neighboring passage", () => {
+      const viewport = { top: 100, bottom: 300 };
+      const target = { top: 500, bottom: 600 };
+      const show = (top: number, bottom: number) =>
+        scrollAdjustmentToShowNeighbor(target, { top, bottom }, viewport, 350, 16);
+
+      it("moves up toward the next passage, keeping room above the destination", () => {
+        expect(show(620, 900)).toBe(384);
+        expect(show(620, 660)).toBe(376);
+        expect(show(620, 630)).toBe(350);
+      });
+
+      it("mirrors for the previous passage", () => {
+        expect(show(200, 480)).toBe(316);
+        expect(show(440, 480)).toBe(324);
+      });
+
+      it("stays centered when none of the neighbor can appear", () => {
+        expect(show(684, 900)).toBe(350);
+        expect(show(0, 416)).toBe(350);
+      });
+    });
+
+    describe("revealing a passage with directional spacing", () => {
+      const viewport = { top: 100, bottom: 300 };
+      const reveal = (
+        top: number, bottom: number, controlsTop: number, controlsBottom: number, direction: -1 | 1
+      ) => scrollAdjustmentToRevealPassage(
+        { top, bottom }, { top: controlsTop, bottom: controlsBottom }, viewport, direction, 16
+      );
+
+      it("adds space on the side in the direction of travel, even when already visible", () => {
+        expect(reveal(180, 295, 180, 200, 1)).toBe(11);
+        expect(reveal(105, 220, 105, 125, -1)).toBe(-11);
+        expect(reveal(140, 250, 140, 160, 1)).toBe(0);
+      });
+
+      it("without a direction, leaves room only on a side that was cut off", () => {
+        const revisit = (top: number, bottom: number) => scrollAdjustmentToRevealPassage(
+          { top, bottom }, { top, bottom: top + 20 }, viewport, undefined, 16
+        );
+        expect(revisit(220, 320)).toBe(36);
+        expect(revisit(80, 180)).toBe(-36);
+        expect(revisit(200, 300)).toBe(0);
+      });
+
+      it("reduces spacing to keep a nearly viewport-sized passage fully visible", () => {
+        expect(reveal(140, 330, 140, 160, 1)).toBe(40);
+        expect(reveal(70, 260, 70, 90, -1)).toBe(-40);
+        expect(reveal(140, 340, 140, 160, 1)).toBe(40);
+      });
+
+      it("prioritizes controls and the top when the passage is too tall", () => {
+        expect(reveal(150, 500, 150, 180, 1)).toBe(50);
+        expect(reveal(150, 500, 150, 180, -1)).toBe(50);
+        expect(reveal(150, 350, 150, 180, -1)).toBe(50);
+        expect(reveal(150, 351, 150, 180, -1)).toBe(50);
+        expect(reveal(150, 500, 450, 480, 1)).toBe(180);
+        expect(reveal(150, 500, 450, 480, -1)).toBe(180);
+      });
     });
 
     it("scrolls as little as possible without a page", () => {

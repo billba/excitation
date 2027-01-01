@@ -2,8 +2,11 @@ import { getCitation, getDocument, hasCitationContext, hasDocumentContext, getDo
 import {
   ApplicationMode,
   BaseDocumentModeState,
+  CitationHighlight,
   LoadedState,
+  ViewerState,
 } from "../Types";
+import { citationVerticalBounds, validCitationPolygonsForPage } from "../viewerGeometry";
 import {
   citationHighlightsFor,
   findNextUnreviewedCitation,
@@ -25,9 +28,16 @@ function requestSourceReveal(
   state: LoadedState,
   documentId: number,
   pageNumber: number,
-  citationId?: string,
-  polygons?: number[][],
-  focusPassageId?: string
+  {
+    citationId,
+    polygons,
+    focusPassageId,
+    passageOnly,
+    passageDirection,
+    centerOnReveal,
+    citationSelection,
+    origin,
+  }: Omit<NonNullable<ViewerState["sourceReveal"]>, "revision" | "documentId" | "pageNumber" | "controlsOnly"> = {}
 ) {
   if (state.viewer.documentId !== documentId) {
     state.viewer.pdfPageCount = undefined;
@@ -42,6 +52,15 @@ function requestSourceReveal(
     state.viewer.pdfPageCount !== getDocument(state, documentId).pages
   ) {
     return;
+  }
+  if (
+    passageOnly &&
+    (state.viewer.previewCitationId !== citationId ||
+      (state.viewer.previewPassagePage !== undefined &&
+        state.viewer.previewPassagePage !== pageNumber))
+  ) {
+    state.viewer.previewCitationId = undefined;
+    state.viewer.previewPassagePage = undefined;
   }
   const visibleRange = state.viewer.visiblePageRange;
   if (
@@ -58,7 +77,57 @@ function requestSourceReveal(
     citationId,
     polygons,
     focusPassageId,
+    passageOnly,
+    passageDirection,
+    centerOnReveal,
+    citationSelection,
+    origin,
   };
+}
+
+function currentPassage(state: LoadedState, documentId: number): CitationHighlight | undefined {
+  const { ux } = state;
+  if (!hasCitationContext(ux) || ux.documentId !== documentId) return undefined;
+  const pageNumber = ux.currentPassagePage;
+  const polygons = isResizeMode(ux)
+    ? validCitationPolygonsForPage(ux.currentBounds, pageNumber)
+    : ux.citationHighlights.find(highlight => highlight.pageNumber === pageNumber)?.polygons ?? [];
+  return { pageNumber, polygons };
+}
+
+function currentCitation(state: LoadedState, documentId: number): CitationHighlight[] | undefined {
+  const { ux } = state;
+  if (!hasCitationContext(ux) || ux.documentId !== documentId) return undefined;
+  return isResizeMode(ux)
+    ? [...new Set(ux.currentBounds.map(bound => bound.pageNumber))].map(pageNumber => ({
+        pageNumber,
+        polygons: validCitationPolygonsForPage(ux.currentBounds, pageNumber),
+      }))
+    : ux.citationHighlights;
+}
+
+function passageDirection(from: number, to: number): -1 | 1 | undefined {
+  return to > from ? 1 : to < from ? -1 : undefined;
+}
+
+function citationDirection(
+  state: LoadedState,
+  documentId: number,
+  target: CitationHighlight
+): -1 | 1 | undefined {
+  const current = currentPassage(state, documentId);
+  if (!current) return undefined;
+  const pageDirection = passageDirection(current.pageNumber, target.pageNumber);
+  if (pageDirection !== undefined) return pageDirection;
+
+  const positions = new Map([[target.pageNumber, { top: 0, scaleY: 1 }]]);
+  const top = (polygons: number[][]) =>
+    citationVerticalBounds([{ pageNumber: target.pageNumber, polygons }], positions)?.top;
+  const currentTop = top(current.polygons);
+  const targetTop = top(target.polygons);
+  return currentTop === undefined || targetTop === undefined
+    ? undefined
+    : passageDirection(currentTop, targetTop);
 }
 
 export function requestControlsReveal(
@@ -68,7 +137,7 @@ export function requestControlsReveal(
   citationId: string
 ) {
   const previousRevision = state.viewer.sourceReveal?.revision;
-  requestSourceReveal(state, documentId, pageNumber, citationId);
+  requestSourceReveal(state, documentId, pageNumber, { citationId });
   if (state.viewer.sourceReveal && state.viewer.sourceReveal.revision !== previousRevision) {
     state.viewer.sourceReveal.controlsOnly = true;
   }
@@ -124,9 +193,8 @@ function goto(state: LoadedState, pageNumber?: number, documentId?: number) {
   }
 
   if (!changingDocument && hasCitationContext(state.ux)) {
-    const isCitedPage = state.ux.citationHighlights.some(highlight => highlight.pageNumber === newPageNumber);
-    if (isCitedPage) state.ux.pageNumber = newPageNumber;
-    if (isCitedPage) {
+    if (state.ux.citationHighlights.some(highlight => highlight.pageNumber === newPageNumber)) {
+      state.ux.pageNumber = newPageNumber;
       state.ux.currentPassagePage = newPageNumber;
     }
   } else {
@@ -139,6 +207,7 @@ function goto(state: LoadedState, pageNumber?: number, documentId?: number) {
     };
   }
 
+  // Without a citation, the viewer shows the top of the page.
   requestSourceReveal(state, newDocId, newPageNumber);
 }
 
@@ -168,6 +237,9 @@ function navigateCitationPage(state: LoadedState, direction: -1 | 1, fromPageNum
     console.warn("Cannot navigate passages during a resize drag");
     return;
   }
+  const revealDirection = passageDirection(state.ux.currentPassagePage, target.pageNumber);
+  const passage = currentPassage(state, documentId);
+  const origin = passage && [passage];
   if (hasCitationContext(state.ux)) {
     state.ux.pageNumber = target.pageNumber;
     state.ux.currentPassagePage = target.pageNumber;
@@ -176,8 +248,13 @@ function navigateCitationPage(state: LoadedState, direction: -1 | 1, fromPageNum
     state,
     documentId,
     target.pageNumber,
-    citationId,
-    target.polygons
+    {
+      citationId,
+      polygons: target.polygons,
+      passageOnly: true,
+      passageDirection: revealDirection,
+      origin,
+    }
   );
 }
 
@@ -187,7 +264,8 @@ export function selectCitation(
   reviewCitations?: true,
   pageNumber?: number,
   reveal = true,
-  focusPassage = false
+  focusPassage = false,
+  navigation = false
 ) {
   if (citationId == undefined) {
     if (hasDocumentContext(state.ux)) {
@@ -238,6 +316,18 @@ export function selectCitation(
   );
   const target =
     citationHighlights.find(h => h.pageNumber === requestedPage) ?? citationHighlights[0];
+  const navigatingCitation = navigation ||
+    (hasCitationContext(state.ux) && state.ux.citationId !== citationId);
+  const direction = navigatingCitation
+    ? citationDirection(state, citation.documentId, target)
+    : undefined;
+  const centerOnReveal = navigatingCitation &&
+    (!hasCitationContext(state.ux) || state.ux.documentId !== citation.documentId);
+  // Only leaving another citation gives a place to keep.
+  const origin = navigatingCitation &&
+    hasCitationContext(state.ux) && state.ux.citationId !== citationId
+      ? currentCitation(state, citation.documentId)
+      : undefined;
 
   state.ux = {
     mode: ApplicationMode.ViewingCitation,
@@ -256,11 +346,23 @@ export function selectCitation(
       state,
       citation.documentId,
       target.pageNumber,
-      citation.citationId,
-      target.polygons,
-      focusPassage ? `${citation.citationId}-${target.pageNumber}` : undefined
+      {
+        citationId: citation.citationId,
+        polygons: target.polygons,
+        focusPassageId: focusPassage ? `${citation.citationId}-${target.pageNumber}` : undefined,
+        passageOnly: navigatingCitation || undefined,
+        passageDirection: direction,
+        centerOnReveal: centerOnReveal || undefined,
+        citationSelection: navigatingCitation || undefined,
+        origin,
+      }
     );
   }
+}
+
+/** Selects without scrolling, since editing a citation is not navigation. */
+export function reselectCitation(state: LoadedState, citationId: string) {
+  selectCitation(state, citationId, undefined, undefined, false);
 }
 
 export function removeCitation(state: LoadedState, citationId: string) {
@@ -313,6 +415,10 @@ function selectQuestion(state: LoadedState, questionIndex: number) {
   if (nextCitation) {
     const citationHighlights = citationHighlightsFor(nextCitation);
     if (citationHighlights.length > 0) {
+      const direction = citationDirection(state, nextCitation.documentId, citationHighlights[0]);
+      const centerOnReveal = !hasCitationContext(state.ux) ||
+        state.ux.documentId !== nextCitation.documentId;
+      const origin = currentCitation(state, nextCitation.documentId);
       state.ux = {
         mode: ApplicationMode.ViewingCitation,
         questionIndex,
@@ -327,8 +433,15 @@ function selectQuestion(state: LoadedState, questionIndex: number) {
         state,
         nextCitation.documentId,
         citationHighlights[0].pageNumber,
-        nextCitation.citationId,
-        citationHighlights[0].polygons
+        {
+          citationId: nextCitation.citationId,
+          polygons: citationHighlights[0].polygons,
+          passageOnly: true,
+          passageDirection: direction,
+          centerOnReveal: centerOnReveal || undefined,
+          citationSelection: true,
+          origin,
+        }
       );
       return;
     }
@@ -372,6 +485,13 @@ export function handleNavigationAction(
         console.warn("Cannot navigate passages during a resize drag");
         break;
       }
+      const previousReveal = state.viewer.sourceReveal;
+      const focusingReveal = previousReveal?.focusPassageId ===
+        `${action.citationId}-${action.pageNumber}` ? previousReveal : undefined;
+      const direction = passageDirection(state.ux.currentPassagePage, action.pageNumber) ??
+        focusingReveal?.passageDirection;
+      const passage = currentPassage(state, state.ux.documentId);
+      const origin = focusingReveal ? focusingReveal.origin : passage && [passage];
       state.ux.currentPassagePage = action.pageNumber;
       state.ux.pageNumber = action.pageNumber;
       if (action.reveal) {
@@ -382,8 +502,15 @@ export function handleNavigationAction(
           state,
           state.ux.documentId,
           action.pageNumber,
-          action.citationId,
-          target?.polygons
+          {
+            citationId: action.citationId,
+            polygons: target?.polygons,
+            passageOnly: true,
+            passageDirection: direction,
+            centerOnReveal: focusingReveal?.centerOnReveal,
+            citationSelection: focusingReveal?.citationSelection,
+            origin,
+          }
         );
       }
       break;
@@ -414,13 +541,21 @@ export function handleNavigationAction(
         state.ux.currentPassagePage = target.pageNumber;
         if (action.reviewCitation) state.ux.largeAnswerPanel = undefined;
         if (action.reveal !== false) {
+          // Going to the current or first passage selects the citation as a whole.
+          const selectsCitation = target.pageNumber === currentPassagePage ||
+            target.pageNumber === state.ux.citationHighlights[0].pageNumber;
           requestSourceReveal(
             state,
             state.ux.documentId,
             target.pageNumber,
-            state.ux.citationId,
-            target.polygons,
-            action.focusPassage ? `${state.ux.citationId}-${target.pageNumber}` : undefined
+            {
+              citationId: state.ux.citationId,
+              polygons: target.polygons,
+              focusPassageId: action.focusPassage ? `${state.ux.citationId}-${target.pageNumber}` : undefined,
+              passageOnly: true,
+              passageDirection: passageDirection(currentPassagePage, target.pageNumber),
+              citationSelection: selectsCitation || undefined,
+            }
           );
         }
         break;
@@ -431,7 +566,8 @@ export function handleNavigationAction(
         action.reviewCitation,
         action.pageNumber,
         action.reveal !== false,
-        action.focusPassage
+        action.focusPassage,
+        true
       );
       break;
 
@@ -442,10 +578,13 @@ export function handleNavigationAction(
         state,
         documentId,
         pageNumber,
-        "pending",
-        bounds
-          .filter(bound => bound.pageNumber === pageNumber)
-          .map(bound => bound.polygon)
+        {
+          citationId: "pending",
+          polygons: bounds
+            .filter(bound => bound.pageNumber === pageNumber)
+            .map(bound => bound.polygon),
+          passageOnly: true,
+        }
       );
       break;
     }
