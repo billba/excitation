@@ -264,6 +264,8 @@ const SidebarDocument = ({
                     event.key.toLowerCase() === "r")
                 ) {
                   event.preventDefault();
+                  // Never review a citation other than the selected one.
+                  if (selectedCitationId !== citationId) return;
                   if (isResizeMode(ux)) {
                     if (ux.mode === ApplicationMode.ResizePending &&
                       event.key.toLowerCase() === "a") {
@@ -271,8 +273,6 @@ const SidebarDocument = ({
                     }
                     return;
                   }
-                  // Never review a citation other than the selected one.
-                  if (selectedCitationId !== citationId) return;
                   dispatch({
                     type: "reviewCitation",
                     citationId,
