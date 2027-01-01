@@ -30,56 +30,31 @@ export const NavBar = () => {
   const pages = viewer.documentId === documentId && viewer.pdfPageCount
     ? viewer.pdfPageCount
     : docFromId[documentId].pages;
-  const pageCountMismatch =
-    viewer.documentId === documentId &&
-    viewer.pdfPageCount !== undefined &&
-    viewer.pdfPageCount !== docFromId[documentId].pages;
 
   const citationHighlights = hasCitationContext(ux) ? ux.citationHighlights : [];
-  
-  // Get the page numbers from the citation highlights
-  const pageNumbers = citationHighlights.map((highlight: { pageNumber: number }) => highlight.pageNumber);
-  
   const enablePrev = !isError && pageNumber !== 1 || undefined;
   const enableNext = !isError && pageNumber !== pages || undefined;
-  
-  const citationOnThisPage = pageNumbers.includes(pageNumber) 
-  
-  const citationPrev = !pageCountMismatch && enablePrev && citationOnThisPage && pageNumbers.includes(pageNumber - 1) || undefined;
-  const citationNext = !pageCountMismatch && enableNext && citationOnThisPage && pageNumbers.includes(pageNumber + 1) || undefined;
-  
+
   return (
     <div id="navbar" className="unselectable">
       <div className="navbar-page">
-        <div className="navbar-column">
-          <span
-            className={citationPrev ? "visible" : "hidden"}
-            onClick={citationPrev && dispatchUnlessError({ type: "prevCitationPage", fromPageNumber: pageNumber })}
-          >
-            Citation continues from previous page
-          </span>
+        <div className="navbar-prev">
+          <TriangleLeftFilled
+            className={`navbar-icon icon ${enablePrev ? "enabled" : "disabled"}`}
+            onClick={enablePrev && dispatchUnlessError({ type: "prevPage" })}
+          />
         </div>
-        <TriangleLeftFilled
-          className={`navbar-icon icon ${enablePrev ? "enabled" : "disabled"}`}
-          onClick={enablePrev && dispatchUnlessError({ type: "prevPage" })}
-        />
         <div className="navbar-change-page">
           {pageNumber}&nbsp;/&nbsp;{pages}
         </div>
-        <TriangleRightFilled
-          className={`navbar-icon icon ${enableNext ? "enabled" : "disabled"}`}
-          onClick={enableNext && dispatchUnlessError({ type: "nextPage" })}
-        />
-        <div className="navbar-column">
-          <span
-            className={citationNext ? "visible" : "hidden"}
-            onClick={citationNext && dispatchUnlessError({ type: "nextCitationPage", fromPageNumber: pageNumber })}
-          >
-            Citation continues on next page
-          </span>
+        <div className="navbar-next">
+          <TriangleRightFilled
+            className={`navbar-icon icon ${enableNext ? "enabled" : "disabled"}`}
+            onClick={enableNext && dispatchUnlessError({ type: "nextPage" })}
+          />
           {hasCitationContext(ux) && citationHighlights.length === 0 && (
-              <span className="selected">Unable to locate citation</span>
-            )}
+            <span className="selected">Unable to locate citation</span>
+          )}
         </div>
       </div>
     </div>
