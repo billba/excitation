@@ -191,6 +191,33 @@ export interface Question {
   answer?: string;
 }
 
+interface CitationRevealTarget {
+  pageNumber: number;
+  citationId: string;
+  polygons?: number[][];
+  focusPassageId?: string;
+}
+
+interface RevealNavigationContext {
+  passageDirection?: -1 | 1;
+  origin?: Passage[];
+}
+
+export type SourceRevealIntent =
+  | { kind: "page"; pageNumber: number }
+  | { kind: "controls"; pageNumber: number; citationId: string }
+  | (CitationRevealTarget & { kind: "initial" })
+  | (CitationRevealTarget & RevealNavigationContext & {
+      kind: "citation";
+      placement: "center" | "contextual";
+    })
+  | (CitationRevealTarget & RevealNavigationContext & { kind: "passage" });
+
+export type SourceReveal = SourceRevealIntent & {
+  revision: number;
+  documentId: number;
+};
+
 export interface ViewerState {
   documentId?: number;
   // The citation under the pointer, shown as if it were selected.
@@ -204,23 +231,7 @@ export interface ViewerState {
     firstPage: number;
     lastPage: number;
   };
-  sourceReveal?: {
-    revision: number;
-    documentId: number;
-    pageNumber: number;
-    citationId?: string;
-    polygons?: number[][];
-    focusPassageId?: string;
-    // Reveal only the destination passage with minimal scrolling.
-    passageOnly?: boolean;
-    passageDirection?: -1 | 1;
-    centerOnReveal?: boolean;
-    citationSelection?: boolean;
-    // The citation or passage being left, if it is in the same document.
-    origin?: Passage[];
-    // Scroll only as far as needed to show the citation's controls.
-    controlsOnly?: boolean;
-  };
+  sourceReveal?: SourceReveal;
 }
 
 export interface ViewerPageGeometry {

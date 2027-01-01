@@ -364,7 +364,8 @@ export function Viewer() {
     ) {
       return;
     }
-    if (countMismatch && sourceReveal.citationId !== undefined) {
+    const citationId = sourceReveal.kind === "page" ? undefined : sourceReveal.citationId;
+    if (countMismatch && citationId !== undefined) {
       lastRevealRevisionRef.current = sourceReveal.revision;
       return;
     }
@@ -376,9 +377,10 @@ export function Viewer() {
     );
     const layout = pageLayouts.get(sourceReveal.pageNumber);
     if (!scrollRoot || !pageSlot || !layout) return;
-    if (sourceReveal.focusPassageId) {
+    const focusPassageId = "focusPassageId" in sourceReveal ? sourceReveal.focusPassageId : undefined;
+    if (focusPassageId) {
       const passageStop = pageSlot.querySelector<HTMLElement>(
-        `[data-citation-passage-id="${sourceReveal.focusPassageId}"]`
+        `[data-citation-passage-id="${focusPassageId}"]`
       );
       if (passageStop) {
         passageStop.focus({ preventScroll: true });
@@ -387,7 +389,7 @@ export function Viewer() {
       }
     }
     if (
-      sourceReveal.citationId !== undefined &&
+      citationId !== undefined &&
       typeof layout.transform === "string"
     ) {
       lastRevealRevisionRef.current = sourceReveal.revision;
@@ -399,20 +401,23 @@ export function Viewer() {
     const rootBounds = scrollRoot.getBoundingClientRect();
     const navbarHeight =
       scrollRoot.querySelector<HTMLElement>("#navbar")?.getBoundingClientRect().height ?? 0;
-    const selectedLayer = sourceReveal.citationId === undefined
+    const selectedLayer = citationId === undefined
       ? undefined
       : Array.from(
         pageSlot.querySelectorAll<HTMLElement>(".viewer-citation-layer")
-      ).find(layer => layer.dataset.citationId === sourceReveal.citationId);
+      ).find(layer => layer.dataset.citationId === citationId);
     const controls = selectedLayer?.querySelector<HTMLElement>("#floater")?.getBoundingClientRect();
     const citationPassages = hasCitationContext(state.ux) &&
-      state.ux.citationId === sourceReveal.citationId
+      state.ux.citationId === citationId
       ? getCitationPassages(state)
+      : undefined;
+    const origin = sourceReveal.kind === "citation" || sourceReveal.kind === "passage"
+      ? sourceReveal.origin
       : undefined;
     const pageNumbers = new Set([
       sourceReveal.pageNumber,
       ...(citationPassages?.map(passage => passage.pageNumber) ?? []),
-      ...(sourceReveal.origin?.map(passage => passage.pageNumber) ?? []),
+      ...(origin?.map(passage => passage.pageNumber) ?? []),
     ]);
     const pagePositions = new Map<number, PageVerticalPosition>();
     for (const pageNumber of pageNumbers) {

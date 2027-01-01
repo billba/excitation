@@ -13,6 +13,7 @@ import {
   LoadedState,
   Question,
   State,
+  SourceReveal,
   UXState,
   ViewerPageGeometry,
   ViewerState,
@@ -204,32 +205,29 @@ export function appReducer(prevState: State, action: Action): State {
                 questionIndex,
                 questions[questionIndex]
               );
-              const sourceTarget = hasDocumentContext(ux)
-                ? {
-                    documentId: ux.documentId,
-                    pageNumber: ux.pageNumber,
-                    citationId: hasCitationContext(ux) ? ux.citationId : undefined,
-                    polygons: hasCitationContext(ux)
-                      ? passagesFromBounds(
+              const sourceReveal: SourceReveal | undefined = hasDocumentContext(ux)
+                ? hasCitationContext(ux)
+                  ? {
+                      kind: "initial",
+                      revision: 1,
+                      documentId: ux.documentId,
+                      pageNumber: ux.pageNumber,
+                      citationId: ux.citationId,
+                      polygons: passagesFromBounds(
                           questions[questionIndex].citations.find(citation =>
                             citation.citationId === ux.citationId
                           )?.bounds
                         ).find(passage =>
                           passage.pageNumber === ux.pageNumber
                         )?.polygons
-                      : undefined,
-                  }
+                    }
+                  : { kind: "page", revision: 1, documentId: ux.documentId, pageNumber: ux.pageNumber }
                 : undefined;
               const viewer: ViewerState = {
-                documentId: sourceTarget?.documentId,
-                activePage: sourceTarget?.pageNumber,
+                documentId: sourceReveal?.documentId,
+                activePage: sourceReveal?.pageNumber,
                 pageGeometry: [],
-                sourceReveal: sourceTarget
-                  ? {
-                      revision: 1,
-                      ...sourceTarget,
-                    }
-                  : undefined,
+                sourceReveal,
               };
               newState = {
                 ...form,
@@ -304,7 +302,7 @@ export function appReducer(prevState: State, action: Action): State {
                   const revealCitationPage =
                     countMismatch &&
                     reveal?.documentId === action.documentId &&
-                    reveal.citationId !== undefined;
+                    reveal.kind !== "page";
                   const requestedPage = state.viewer.documentId === action.documentId
                     ? state.viewer.activePage ?? state.ux.pageNumber
                     : state.ux.pageNumber;

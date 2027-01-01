@@ -1,5 +1,6 @@
 import type { Bounds, Page as AnalysisPage, Point } from "./di";
 import { neighboringPassage, type Passage } from "./Passages";
+import type { SourceRevealIntent } from "./Types";
 
 export interface PdfPageGeometry {
   pageNumber: number;
@@ -36,17 +37,6 @@ export interface VerticalBounds {
 export interface PageVerticalPosition {
   top: number;
   scaleY: number;
-}
-
-export interface ScrollRevealRequest {
-  pageNumber: number;
-  polygons?: number[][];
-  passageOnly?: boolean;
-  passageDirection?: -1 | 1;
-  centerOnReveal?: boolean;
-  citationSelection?: boolean;
-  origin?: Passage[];
-  controlsOnly?: boolean;
 }
 
 export interface SourceRevealGeometry {
@@ -275,9 +265,15 @@ export function scrollAdjustmentToShowNeighbor(
 
 /** Plans a reveal from measured geometry without reading or changing the DOM. */
 export function scrollAdjustmentForSourceReveal(
-  reveal: ScrollRevealRequest,
+  reveal: SourceRevealIntent,
   { page, viewport, controls, citationPassages, pagePositions }: SourceRevealGeometry
 ): number {
+  if (reveal.kind === "page") return page.top - viewport.top;
+  if (reveal.kind === "controls") {
+    return controls
+      ? scrollAdjustmentToReveal(controls, undefined, viewport, 8)
+      : page.top - viewport.top;
+  }
   const boundsForPassages = (passages: readonly Passage[]) =>
     citationVerticalBounds(passages, pagePositions);
   const fallbackPassage = { pageNumber: reveal.pageNumber, polygons: reveal.polygons ?? [] };
@@ -286,27 +282,29 @@ export function scrollAdjustmentForSourceReveal(
     return regionTop - viewport.top;
   }
 
-  const passages = citationPassages?.filter(passage =>
-    reveal.passageOnly
-      ? passage.pageNumber === reveal.pageNumber
-      : passage.pageNumber >= reveal.pageNumber
+  const passages = citationPassages?.filter(passage => reveal.kind === "initial"
+    ? passage.pageNumber >= reveal.pageNumber
+    : passage.pageNumber === reveal.pageNumber
   ) ?? [fallbackPassage];
-  const citationBounds = reveal.controlsOnly ? undefined : boundsForPassages(passages);
-  const outset = reveal.passageOnly ? citationOutlineOutset : 0;
+  const citationBounds = boundsForPassages(passages);
+  const outset = reveal.kind === "initial" ? 0 : citationOutlineOutset;
   const target = {
     top: Math.min(controls.top, citationBounds ? citationBounds.top - outset : controls.top),
     bottom: Math.max(controls.bottom, citationBounds ? citationBounds.bottom + outset : controls.bottom),
   };
+  if (reveal.kind === "initial") {
+    return scrollAdjustmentToReveal(target, page, viewport, 8);
+  }
   let centeredCitation = citationBounds;
   let neighborBounds: VerticalBounds | undefined;
-  if (reveal.citationSelection && citationPassages) {
+  if (reveal.kind === "citation" && citationPassages) {
     centeredCitation = boundsForPassages(citationPassages) ?? centeredCitation;
     const neighbor =
       neighboringPassage(citationPassages, reveal.pageNumber, 1) ??
       neighboringPassage(citationPassages, reveal.pageNumber, -1);
     neighborBounds = neighbor && boundsForPassages([neighbor]);
   }
-  const centeredTarget = reveal.citationSelection && centeredCitation
+  const centeredTarget = reveal.kind === "citation" && centeredCitation
     ? {
         top: Math.min(controls.top, centeredCitation.top - citationOutlineOutset),
         bottom: Math.max(controls.bottom, centeredCitation.bottom + citationOutlineOutset),
@@ -368,9 +366,10 @@ export function scrollAdjustmentForSourceReveal(
   const offscreen = destination.bottom <= viewport.top || destination.top >= viewport.bottom;
   const showTogether = !partialNeighbor &&
     together !== undefined && together.bottom - together.top <= viewportHeight;
-  const center = reveal.passageOnly && !showTogether && (reveal.centerOnReveal || offscreen);
+  const center = !showTogether &&
+    ((reveal.kind === "citation" && reveal.placement === "center") || offscreen);
   let revealTarget = showTogether ? together! : target;
-  if (!showTogether && (center || reveal.citationSelection)) {
+  if (!showTogether && (center || reveal.kind === "citation")) {
     if (center || neighbor) {
       const adjustment = center
         ? scrollAdjustmentToCenterCitation(
@@ -386,11 +385,9 @@ export function scrollAdjustmentForSourceReveal(
     }
     revealTarget = destination;
   }
-  return reveal.passageOnly
-    ? scrollAdjustmentToRevealPassage(
-        revealTarget, controls, viewport, reveal.passageDirection, passageScrollMargin
-      )
-    : scrollAdjustmentToReveal(target, reveal.controlsOnly ? undefined : page, viewport, 8);
+  return scrollAdjustmentToRevealPassage(
+    revealTarget, controls, viewport, reveal.passageDirection, passageScrollMargin
+  );
 }
 
 function relativeDifference(left: number, right: number): number {

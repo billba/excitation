@@ -64,7 +64,7 @@ describe("source reveal planning", () => {
       pageNumber, polygons: [polygon(1, pageNumber === 2 ? bottom : 2)],
     }));
     expect(scrollAdjustmentForSourceReveal({
-      pageNumber: 2, passageOnly: true, passageDirection: direction,
+      kind: "passage", citationId: "continued", pageNumber: 2, passageDirection: direction,
       origin: [citationPassages[direction === 1 ? 0 : 2]],
     }, {
       viewport,
@@ -88,7 +88,7 @@ describe("source reveal planning", () => {
     sourceTop, pageTop, bottom, adjustment,
   }) => {
     expect(scrollAdjustmentForSourceReveal({
-      pageNumber: 1, passageOnly: true, citationSelection: true,
+      kind: "citation", citationId: "target", placement: "contextual", pageNumber: 1,
       passageDirection: sourceTop === 1 ? 1 : -1,
       origin: [{
         pageNumber: 1,
@@ -111,7 +111,7 @@ describe("source reveal planning", () => {
     bottom, adjustment,
   }) => {
     expect(scrollAdjustmentForSourceReveal({
-      pageNumber: 1, passageOnly: true, citationSelection: true, centerOnReveal: true,
+      kind: "citation", citationId: "target", placement: "center", pageNumber: 1,
     }, {
       viewport: { top: 100, bottom },
       page: { top: 0, bottom: 792 },
@@ -130,14 +130,16 @@ describe("source reveal planning", () => {
       citationPassages: [{ pageNumber: 1, polygons: [polygon(1, 2)] }],
       pagePositions: new Map([[1, { top: 0, scaleY: 72 }]]),
     };
-    expect(scrollAdjustmentForSourceReveal({ pageNumber: 1 }, geometry)).toBe(-108);
     expect(scrollAdjustmentForSourceReveal({
-      pageNumber: 1, passageOnly: true, citationSelection: true, centerOnReveal: true,
+      kind: "initial", citationId: "target", pageNumber: 1,
+    }, geometry)).toBe(-108);
+    expect(scrollAdjustmentForSourceReveal({
+      kind: "citation", citationId: "target", placement: "center", pageNumber: 1,
     }, geometry)).toBe(-92);
   });
 
   it("reveals draft controls without pulling in the passage or page", () => {
-    expect(scrollAdjustmentForSourceReveal({ pageNumber: 1, controlsOnly: true }, {
+    expect(scrollAdjustmentForSourceReveal({ kind: "controls", citationId: "pending", pageNumber: 1 }, {
       viewport, page: { top: 200, bottom: 992 }, controls: { top: 290, bottom: 322 },
       citationPassages: [{ pageNumber: 1, polygons: [polygon(1, 10)] }],
       pagePositions: new Map([[1, { top: 200, scaleY: 72 }]]),
@@ -150,12 +152,23 @@ describe("source reveal planning", () => {
       citationPassages: [{ pageNumber: 1, polygons: [polygon(4, 5)] }],
       pagePositions: new Map([[1, { top: 200, scaleY: 72 }]]),
     };
-    expect(scrollAdjustmentForSourceReveal({ pageNumber: 1 }, geometry)).toBe(100);
-    expect(scrollAdjustmentForSourceReveal({ pageNumber: 1, polygons: [polygon(1, 2)] }, geometry))
+    expect(scrollAdjustmentForSourceReveal({ kind: "page", pageNumber: 1 }, geometry)).toBe(100);
+    expect(scrollAdjustmentForSourceReveal({
+      kind: "passage", citationId: "target", pageNumber: 1, polygons: [polygon(1, 2)],
+    }, geometry))
       .toBe(172);
     expect(scrollAdjustmentForSourceReveal({
-      pageNumber: 1, polygons: [[1, Number.NaN, 2, 1, 2, 2, 1, 2]],
+      kind: "passage", citationId: "target", pageNumber: 1,
+      polygons: [[1, Number.NaN, 2, 1, 2, 2, 1, 2]],
     }, geometry)).toBe(100);
+  });
+
+  it("page navigation ignores selected citation geometry", () => {
+    expect(scrollAdjustmentForSourceReveal({ kind: "page", pageNumber: 1 }, {
+      viewport, page: { top: 200, bottom: 992 }, controls: { top: 40, bottom: 72 },
+      citationPassages: [{ pageNumber: 1, polygons: [polygon(1, 2)] }],
+      pagePositions: new Map([[1, { top: 200, scaleY: 72 }]]),
+    })).toBe(100);
   });
 });
 

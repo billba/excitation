@@ -647,6 +647,9 @@ describe("pending citations", () => {
         questions: [{ questionId: 1, text: "Question", citations: [citation] }],
       },
     });
+    expect(loadedState().viewer.sourceReveal).toMatchObject({
+      kind: "initial", citationId: citation.citationId, pageNumber: 1,
+    });
     setPdfMetadata(store, thirdPageDocument);
     store.set(stateAtom, { type: "selectCitation", citationId: citation.citationId });
 
@@ -655,10 +658,11 @@ describe("pending citations", () => {
       mode: ApplicationMode.ViewingCitation,
       citationId: citation.citationId,
     });
-    expect(loadedState().viewer.sourceReveal).toMatchObject({
+    expect(loadedState().viewer.sourceReveal).toEqual({
+      kind: "page",
       pageNumber: 2,
-      citationId: undefined,
-      polygons: undefined,
+      documentId: 1,
+      revision: expect.any(Number),
     });
     store.set(stateAtom, {
       type: "setViewportPages",
@@ -718,7 +722,7 @@ describe("pending citations", () => {
     store.set(stateAtom, { type: "selectCitation", citationId: citation.citationId });
     store.set(stateAtom, { type: "nextCitationPage" });
     expect(loadedState().viewer.sourceReveal).toMatchObject({
-      pageNumber: 2, passageOnly: true, passageDirection: 1,
+      kind: "passage", pageNumber: 2, passageDirection: 1,
     });
 
     const measureControls = vi.fn(() => ({ top: pageTop + 40, bottom: pageTop + 72 }));
@@ -781,17 +785,20 @@ describe("pending citations", () => {
     });
     setPdfMetadata(store, doc);
     store.set(stateAtom, { type: "selectCitation", citationId: citation.citationId });
-    expect(loadedState().viewer.sourceReveal?.passageOnly).toBe(true);
+    expect(loadedState().viewer.sourceReveal?.kind).toBe("citation");
     if (from === 2) {
       store.set(stateAtom, { type: "setCurrentPassage", citationId: citation.citationId, pageNumber: 2 });
     }
     store.set(stateAtom, action);
     expect(loadedState().viewer.sourceReveal).toMatchObject({
-      citationId: citation.citationId, pageNumber: to, passageOnly: true, passageDirection: direction,
+      kind: action.type === "selectCitation" && to === 1 ? "citation" : "passage",
+      citationId: citation.citationId, pageNumber: to, passageDirection: direction,
     });
     if (action.type === "selectCitation" && action.focusPassage) {
       store.set(stateAtom, { type: "setCurrentPassage", citationId: citation.citationId, pageNumber: to, reveal: true });
-      expect(loadedState().viewer.sourceReveal?.passageDirection).toBe(direction);
+      expect(loadedState().viewer.sourceReveal).toMatchObject({
+        kind: "citation", placement: "contextual", passageDirection: direction,
+      });
     }
   });
 
@@ -836,7 +843,7 @@ describe("pending citations", () => {
     });
     renderViewer().props.onMouseUp();
     expect(loadedState().viewer.sourceReveal).toMatchObject({
-      citationId: citation.citationId, pageNumber: 2, passageOnly: true,
+      kind: "passage", citationId: citation.citationId, pageNumber: 2,
       origin: [{ pageNumber: 1 }],
     });
   });
@@ -902,7 +909,7 @@ describe("pending citations", () => {
 
     expect(loadedState().viewer.sourceReveal).toMatchObject({
       citationId: target.citationId, pageNumber: 1,
-      passageOnly: true, passageDirection: direction,
+      kind: "citation", passageDirection: direction,
     });
     updateHooks();
     const overlay = CitationOverlay({
@@ -962,13 +969,15 @@ describe("pending citations", () => {
     store.set(stateAtom, { type: "selectCitation", citationId: source.citationId });
     store.set(stateAtom, { type: "selectCitation", citationId: later.citationId });
     expect(loadedState().viewer.sourceReveal).toMatchObject({
-      citationId: later.citationId, passageOnly: true, passageDirection: 1,
+      kind: "citation", citationId: later.citationId, passageDirection: 1,
     });
     store.set(stateAtom, { type: "selectCitation", citationId: source.citationId });
-    expect(loadedState().viewer.sourceReveal?.passageDirection).toBe(-1);
+    expect(loadedState().viewer.sourceReveal).toMatchObject({
+      kind: "citation", passageDirection: -1,
+    });
     store.set(stateAtom, { type: "selectCitation", citationId: otherDocument.citationId });
     expect(loadedState().viewer.sourceReveal).toMatchObject({
-      citationId: otherDocument.citationId, passageOnly: true, passageDirection: undefined,
+      kind: "citation", citationId: otherDocument.citationId, passageDirection: undefined,
     });
   });
 
@@ -1060,8 +1069,8 @@ describe("pending citations", () => {
     if (context === "other-document") setPdfMetadata(store, secondDocument);
     expect(loadedState().viewer.sourceReveal).toMatchObject({
       citationId: target.citationId,
-      passageOnly: true,
-      centerOnReveal: centered ? true : undefined,
+      kind: "citation",
+      placement: centered ? "center" : "contextual",
     });
 
     const floater = {
@@ -1096,7 +1105,7 @@ describe("pending citations", () => {
     if (keyboard) {
       expect(focus).toHaveBeenCalledWith({ preventScroll: true });
       expect(loadedState().viewer.sourceReveal).toMatchObject({
-        centerOnReveal: true, citationSelection: true,
+        kind: "citation", placement: "center",
       });
     }
   });
@@ -1201,7 +1210,7 @@ describe("pending citations", () => {
     setPdfMetadata(store, doc);
     store.set(stateAtom, { type: "nextQuestion" });
     expect(loadedState().viewer.sourceReveal).toMatchObject({
-      citationId: "target", passageOnly: true, passageDirection: -1,
+      kind: "citation", citationId: "target", passageDirection: -1,
     });
   });
 
@@ -1210,7 +1219,7 @@ describe("pending citations", () => {
     store.set(stateAtom, { type: "goto", pageNumber: 1 });
     expect(loadedState().ux).toMatchObject({ citationId: "other" });
     expect(loadedState().viewer.sourceReveal).toMatchObject({
-      pageNumber: 1, citationId: undefined, passageOnly: undefined,
+      kind: "page", pageNumber: 1,
     });
   });
 
@@ -1241,7 +1250,7 @@ describe("pending citations", () => {
     });
     store.set(stateAtom, { type: "goto", pageNumber: 2 });
     expect(loadedState().viewer.sourceReveal).toMatchObject({
-      pageNumber: 2, citationId: undefined, passageOnly: undefined,
+      kind: "page", pageNumber: 2,
     });
   });
 
@@ -1267,7 +1276,7 @@ describe("pending citations", () => {
       element.props.citationId === "continued")!;
     header.props.onClick({ stopPropagation: vi.fn() });
     expect(loadedState().viewer.sourceReveal).toMatchObject({
-      pageNumber: 1, passageDirection: -1, citationSelection: true,
+      kind: "citation", pageNumber: 1, passageDirection: -1,
     });
   });
 
@@ -1709,7 +1718,7 @@ describe("pending citations", () => {
         if (draft.mode !== ApplicationMode.ResizePending) throw new Error("Missing resize draft");
         expect(draft.currentBounds.filter(bound => bound.pageNumber !== page))
           .toEqual(multiBounds.filter(bound => bound.pageNumber !== page));
-        expect(loaded().viewer.sourceReveal).toMatchObject({ pageNumber: page, controlsOnly: true });
+        expect(loaded().viewer.sourceReveal).toMatchObject({ kind: "controls", pageNumber: page });
         send({ type: "completeResize" });
         expect(loaded().asyncState).toMatchObject({
           status: "pending", event: { type: "updateBounds", bounds: draft.currentBounds, excerpt, review: Review.Approved },
@@ -1967,8 +1976,9 @@ describe("pending citations", () => {
 
       it("requests a controls-only reveal when a resize needs approval", () => {
         pending();
-        expect(loaded().viewer.sourceReveal).toMatchObject({
-          citationId: "saved", pageNumber: 1, controlsOnly: true,
+        expect(loaded().viewer.sourceReveal).toEqual({
+          kind: "controls", citationId: "saved", pageNumber: 1,
+          documentId: 1, revision: expect.any(Number),
         });
       });
 
@@ -2549,7 +2559,7 @@ describe("pending citations", () => {
       citationId: "pending",
       pageNumber: 1,
       polygons: [[1, 1, 2, 1, 2, 2, 1, 2]],
-      passageOnly: true,
+      kind: "passage",
     });
     expect(loadedState().asyncState.status).toBe("idle");
   });
@@ -2557,7 +2567,7 @@ describe("pending citations", () => {
   it("requests a controls-only reveal when a drag creates a draft", () => {
     draft();
     expect(loadedState().viewer.sourceReveal).toMatchObject({
-      citationId: "pending", pageNumber: 1, controlsOnly: true,
+      kind: "controls", citationId: "pending", pageNumber: 1,
     });
   });
 
