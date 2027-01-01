@@ -537,6 +537,21 @@ export function Viewer() {
     return () => scrollRoot.removeEventListener("scroll", handleScroll);
   });
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const clearPendingPress = () => {
+      clearTimeout(selectionStartRef.current?.holdTimer);
+      selectionStartRef.current = undefined;
+    };
+    window.addEventListener("mouseup", clearPendingPress);
+    window.addEventListener("blur", clearPendingPress);
+    return () => {
+      window.removeEventListener("mouseup", clearPendingPress);
+      window.removeEventListener("blur", clearPendingPress);
+      clearPendingPress();
+    };
+  }, [documentId, state.ux.questionIndex]);
+
   const cancelHold = () => clearTimeout(selectionStartRef.current?.holdTimer);
 
   const handleMouseLeave = () => {
