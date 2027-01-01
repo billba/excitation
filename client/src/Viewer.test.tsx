@@ -798,6 +798,7 @@ describe("pending citations", () => {
     };
     const scrollRoot = {
       scrollTop: 1000,
+      dispatchEvent: vi.fn(),
       getBoundingClientRect: () => ({ top: 0, bottom: 300 }),
       querySelector: () => ({ getBoundingClientRect: () => ({ height: 100 }) }),
     };
@@ -815,6 +816,8 @@ describe("pending citations", () => {
     reveal();
     reveal();
     expect(scrollRoot.scrollTop).toBe(1000 + adjustment);
+    expect(scrollRoot.dispatchEvent).toHaveBeenCalledOnce();
+    expect(scrollRoot.dispatchEvent).toHaveBeenCalledWith(expect.objectContaining({ type: "scroll" }));
     expect(measureControls).toHaveBeenCalledOnce();
     expect(measurePage).toHaveBeenCalledOnce();
   });
@@ -985,6 +988,7 @@ describe("pending citations", () => {
     };
     const scrollRoot = {
       scrollTop: 1000,
+      dispatchEvent: vi.fn(),
       getBoundingClientRect: () => ({ top: 0, bottom: 300 }),
       querySelector: () => ({ getBoundingClientRect: () => ({ height: 100 }) }),
     };
@@ -1158,6 +1162,7 @@ describe("pending citations", () => {
     };
     const scrollRoot = {
       scrollTop: 1000,
+      dispatchEvent: vi.fn(),
       getBoundingClientRect: () => ({ top: 0, bottom: viewportBottom }),
       querySelector: () => ({ getBoundingClientRect: () => ({ height: 100 }) }),
     };
@@ -1253,6 +1258,7 @@ describe("pending citations", () => {
     };
     const scrollRoot = {
       scrollTop: 1000,
+      dispatchEvent: vi.fn(),
       getBoundingClientRect: () => ({ top: 0, bottom: viewportBottom }),
       querySelector: () => ({ getBoundingClientRect: () => ({ height: 100 }) }),
     };
