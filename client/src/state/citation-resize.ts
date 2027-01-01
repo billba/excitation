@@ -9,17 +9,21 @@ import {
   getCitation,
   getDocument,
   isResizeMode,
+  viewingCitationState,
 } from "../StateUtils";
 import {
   boundsAreEqual,
   constrainResizePointer,
+  constrainPassagePointer,
+  excerptFromBounds,
   resizeCitationEndpoints,
   resizeCitationSummary,
   resizeRetainsBaseline,
 } from "../DocumentIntelligence";
-import { citationHighlightsFor, isCitationModified } from "./citations";
+import { isCitationModified } from "./citations";
 import { asyncHelpers, setAsync } from "./async";
-import { selectCitation } from "./navigation";
+import { requestControlsReveal, reselectCitation } from "./navigation";
+import { passagePageRange, passagesFromBounds, replacePassageBounds } from "../Passages";
 
 export type ResizeAction =
   | { type: "enterResizingCitationMode"; handle?: ResizeHandle }
@@ -69,7 +73,7 @@ export function handleResizeAction(
         (state.ux.mode !== ApplicationMode.ViewingCitation &&
           !isResizeMode(state.ux))
       ) {
-        console.warn("Cannot resize: select an unreviewed single-page citation");
+        console.warn("Cannot resize: select an unreviewed citation with valid bounds");
         return;
       }
 
@@ -77,30 +81,47 @@ export function handleResizeAction(
       const currentBounds = isResizeMode(ux)
         ? ux.currentBounds
         : citation!.bounds!;
+      const passages = passagesFromBounds(currentBounds);
+      const range = passagePageRange(passages);
+      if (!range) {
+        console.warn("Cannot resize: citation has no passages");
+        return;
+      }
+      const handle = action.handle ?? ResizeHandle.End;
+      if (passages.length > 1 &&
+        (ux.pageNumber !== (handle === ResizeHandle.Start ? range.firstPage : range.lastPage) ||
+          ux.currentPassagePage !== ux.pageNumber)) {
+        console.warn("Cannot resize an interior passage endpoint");
+        return;
+      }
       const endpoints = resizeCitationEndpoints(
         getDocument(state, ux.documentId).di,
         ux.pageNumber,
         currentBounds
       );
       if (!endpoints) return;
+      const originalBounds = isResizeMode(ux) ? ux.originalBounds : citation!.bounds!;
+      const originalEndpoints = isResizeMode(ux) && passages.length > 1
+        ? resizeCitationEndpoints(getDocument(state, ux.documentId).di, ux.pageNumber, originalBounds)
+        : endpoints;
+      if (!originalEndpoints) return;
       const original = resizeCitationSummary(
         getDocument(state, ux.documentId).di,
         ux.pageNumber,
-        endpoints.start,
-        endpoints.end
+        originalEndpoints.start,
+        originalEndpoints.end
       );
       if (!original) return;
-      const handle = action.handle ?? ResizeHandle.End;
       state.ux = {
         ...ux,
         mode: ApplicationMode.ResizingCitation,
-        originalBounds: isResizeMode(ux) ? ux.originalBounds : citation!.bounds!,
+        originalBounds,
         originalExcerpt: isResizeMode(ux)
           ? ux.originalExcerpt
           : citation!.excerpt,
-        originalCanonicalBounds: isResizeMode(ux)
-          ? ux.originalCanonicalBounds
-          : original.bounds,
+        originalCanonicalBounds: passages.length > 1
+          ? replacePassageBounds(isResizeMode(ux) ? ux.originalCanonicalBounds : originalBounds, ux.pageNumber, original.bounds)
+          : isResizeMode(ux) ? ux.originalCanonicalBounds : original.bounds,
         currentBounds,
         selectedExcerpt: isResizeMode(ux)
           ? ux.selectedExcerpt
@@ -116,14 +137,17 @@ export function handleResizeAction(
         console.warn("Cannot update resize without an active drag");
         return;
       }
-      const { documentId, pageNumber, anchor } = state.ux;
+      const { documentId, pageNumber, anchor, activeHandle } = state.ux;
       const citation = getCitation(state);
       if (!citation || (!citation.userAdded && !citation.baseline)) {
         console.warn("Cannot resize: loaded citation has no baseline");
         return;
       }
       const di = getDocument(state, documentId).di;
-      const pointer = citation.userAdded
+      const multiPage = passagesFromBounds(state.ux.currentBounds).length > 1;
+      const pointer = multiPage
+        ? constrainPassagePointer(di, pageNumber, anchor, action.currentPointerPosition, activeHandle === ResizeHandle.Start)
+        : citation.userAdded
         ? action.currentPointerPosition
         : citation.baseline && constrainResizePointer(
           di, pageNumber, citation.baseline.bounds, anchor, action.currentPointerPosition
@@ -136,13 +160,18 @@ export function handleResizeAction(
         pointer
       );
       if (!proposal) return;
-      if (!citation.userAdded && (!citation.baseline ||
+      if (!multiPage && !citation.userAdded && (!citation.baseline ||
         !resizeRetainsBaseline(di, pageNumber, citation.baseline.bounds, proposal.bounds))) {
         console.warn("Cannot resize: selection does not retain a baseline word");
         return;
       }
-      state.ux.currentBounds = proposal.bounds;
-      state.ux.selectedExcerpt = proposal.excerpt;
+      const bounds = multiPage
+        ? replacePassageBounds(state.ux.currentBounds, pageNumber, proposal.bounds)
+        : proposal.bounds;
+      const excerpt = multiPage ? excerptFromBounds(di, bounds) : proposal.excerpt;
+      if (!excerpt) return;
+      state.ux.currentBounds = bounds;
+      state.ux.selectedExcerpt = excerpt;
       break;
     }
 
@@ -159,7 +188,7 @@ export function handleResizeAction(
           state.ux.originalCanonicalBounds
         )
       ) {
-        selectCitation(state, state.ux.citationId);
+        reselectCitation(state, state.ux.citationId);
       } else {
         state.ux = {
           mode: ApplicationMode.ResizePending,
@@ -168,13 +197,19 @@ export function handleResizeAction(
           documentId: state.ux.documentId,
           pageNumber: state.ux.pageNumber,
           citationId: state.ux.citationId,
-          citationHighlights: state.ux.citationHighlights,
+          currentPassagePage: state.ux.currentPassagePage,
           originalBounds: state.ux.originalBounds,
           originalExcerpt: state.ux.originalExcerpt,
           originalCanonicalBounds: state.ux.originalCanonicalBounds,
           currentBounds: state.ux.currentBounds,
           selectedExcerpt: state.ux.selectedExcerpt,
         };
+        requestControlsReveal(
+          state,
+          state.ux.documentId,
+          state.ux.pageNumber,
+          state.ux.citationId
+        );
       }
       break;
     }
@@ -185,14 +220,36 @@ export function handleResizeAction(
         return;
       }
 
-      const { currentBounds, selectedExcerpt } = state.ux;
+      const { currentBounds, selectedExcerpt, originalBounds } = state.ux;
       const citation = getCitation(state)!;
+      const passages = passagesFromBounds(originalBounds);
+      const multiPage = passages.length > 1;
+      const di = getDocument(state, state.ux.documentId).di;
+      const range = passagePageRange(passages);
+      if (!range) {
+        console.warn("Cannot approve resize without original passages");
+        return;
+      }
+      const outerPages = [range.firstPage, range.lastPage];
+      const unchangedInterior = boundsAreEqual(
+        currentBounds.filter(bound => !outerPages.includes(bound.pageNumber)),
+        originalBounds.filter(bound => !outerPages.includes(bound.pageNumber))
+      );
+      const retainsFixedEndpoints = !multiPage || outerPages.every((page, index) => {
+        const original = resizeCitationEndpoints(di, page, originalBounds);
+        const current = resizeCitationEndpoints(di, page, currentBounds);
+        const fixed = index === 0 ? "end" : "start";
+        return !!original && !!current &&
+          original[fixed].x === current[fixed].x && original[fixed].y === current[fixed].y;
+      });
       if (
         !canResizeCitation(citation) ||
         !selectedExcerpt.trim() ||
         !canResizeCitation({ ...citation, bounds: currentBounds }) ||
-        currentBounds[0].pageNumber !== state.ux.originalBounds[0].pageNumber ||
-        (!citation.userAdded && (!citation.baseline || !resizeRetainsBaseline(
+        (multiPage && (!unchangedInterior || !retainsFixedEndpoints ||
+          selectedExcerpt !== excerptFromBounds(di, currentBounds))) ||
+        (!multiPage && currentBounds[0].pageNumber !== state.ux.originalBounds[0].pageNumber) ||
+        (!multiPage && !citation.userAdded && (!citation.baseline || !resizeRetainsBaseline(
           getDocument(state, state.ux.documentId).di,
           state.ux.pageNumber,
           citation.baseline.bounds,
@@ -229,15 +286,7 @@ export function handleResizeAction(
       }
 
       const citation = getCitation(state)!;
-      state.ux = {
-        mode: ApplicationMode.ViewingCitation,
-        questionIndex: state.ux.questionIndex,
-        largeAnswerPanel: state.ux.largeAnswerPanel,
-        documentId: state.ux.documentId,
-        pageNumber: state.ux.pageNumber,
-        citationId: citation.citationId,
-        citationHighlights: citationHighlightsFor(citation),
-      };
+      state.ux = viewingCitationState(state.ux, citation, state.ux.pageNumber);
       break;
     }
 
@@ -254,7 +303,7 @@ export function handleResizeAction(
       }
       if (!isCitationModified(citation)) {
         if (state.ux.mode === ApplicationMode.ResizePending) {
-          selectCitation(state, citation.citationId);
+          reselectCitation(state, citation.citationId);
         } else {
           console.warn("Cannot revert an unchanged citation");
         }
@@ -282,7 +331,7 @@ export function handleResizeAction(
     case "errorUpdateBounds":
       if (isResizeMode(state.ux)) break;
       state.ux.questionIndex = action.questionIndex;
-      selectCitation(state, action.citationId);
+      reselectCitation(state, action.citationId);
       break;
   }
 }

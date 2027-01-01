@@ -1,4 +1,5 @@
 import { Bounds, DocIntResponse, Point } from "./di";
+import type { Passage } from "./Passages";
 import type { FormAction, ViewerAction } from "./State";
 import type { AnswerAction } from "./state/answers";
 import type { AsyncAction } from "./state/async";
@@ -25,7 +26,7 @@ export type AsyncPendingState = {
   status: "pending";
   prevState: State;
   event: Event;
-  onError: Action;
+  onError?: Action;
   uxAtError?: UXState;
 };
 
@@ -33,7 +34,7 @@ export type AsyncLoadingState = {
   status: "loading";
   prevState: State;
   event: Event;
-  onError: Action;
+  onError?: Action;
   uxAtError?: UXState;
 };
 
@@ -41,7 +42,7 @@ export type AsyncErrorState = {
   status: "error";
   prevState: State;
   event: Event;
-  onError: Action;
+  onError?: Action;
   error: string;
   uxAtError: UXState;
 };
@@ -51,11 +52,6 @@ export type AsyncState =
   | AsyncPendingState
   | AsyncLoadingState
   | AsyncErrorState;
-
-export interface CitationHighlight {
-  pageNumber: number;
-  polygons: number[][];
-}
 
 export enum FormStatus {
   None,
@@ -106,7 +102,7 @@ export interface ViewingDocumentModeState extends BaseDocumentModeState {
 // Base citation state shared by citation-related modes
 export interface BaseCitationModeState extends BaseDocumentModeState {
   citationId: string;
-  citationHighlights: CitationHighlight[];
+  currentPassagePage: number;
 }
 
 // Viewing an existing citation
@@ -195,9 +191,55 @@ export interface Question {
   answer?: string;
 }
 
+interface CitationRevealTarget {
+  pageNumber: number;
+  citationId: string;
+  polygons?: number[][];
+  focusPassageId?: string;
+}
+
+interface RevealNavigationContext {
+  passageDirection?: -1 | 1;
+  origin?: Passage[];
+}
+
+export type SourceRevealIntent =
+  | { kind: "page"; pageNumber: number }
+  | { kind: "controls"; pageNumber: number; citationId: string }
+  | (CitationRevealTarget & { kind: "initial" })
+  | (CitationRevealTarget & RevealNavigationContext & {
+      kind: "citation";
+      placement: "center" | "contextual";
+    })
+  | (CitationRevealTarget & RevealNavigationContext & { kind: "passage" });
+
+export type SourceReveal = SourceRevealIntent & {
+  revision: number;
+  documentId: number;
+};
+
 export interface ViewerState {
+  documentId?: number;
+  // The citation under the pointer, shown as if it were selected.
+  previewCitationId?: string;
+  previewPassagePage?: number;
+  pdfPageCount?: number;
+  documentError?: string;
+  pageGeometry: ViewerPageGeometry[];
+  activePage?: number;
+  visiblePageRange?: {
+    firstPage: number;
+    lastPage: number;
+  };
+  sourceReveal?: SourceReveal;
+}
+
+export interface ViewerPageGeometry {
+  pageNumber: number;
   width: number;
   height: number;
+  rotation: number;
+  error?: string;
 }
 
 export interface FormMetadata {

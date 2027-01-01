@@ -14,6 +14,7 @@ import {
 import { canResizeCitation } from "./StateUtils";
 import { returnTextPolygonsFromDI } from "./Utility";
 import { Event, FormDocument, LoadForm, Review } from "./Types";
+import { passagesFromBounds } from "./Passages";
 
 function arraysAreEqual(arr1: number[], arr2: number[]) {
   if (arr1.length !== arr2.length) return false;
@@ -194,6 +195,49 @@ export function resizeCitationEndpoints(
     start: wordCenter(page.words[indices[0]].polygon),
     end: wordCenter(page.words[indices[indices.length - 1]].polygon),
   };
+}
+
+export function constrainPassagePointer(
+  di: DocIntResponse,
+  pageNumber: number,
+  anchor: Point,
+  pointer: Point,
+  movingStart: boolean
+): Point | undefined {
+  const page = di.analyzeResult.pages[pageNumber - 1];
+  if (!page || ![anchor.x, anchor.y, pointer.x, pointer.y].every(Number.isFinite)) {
+    console.warn("Cannot constrain resize: unresolved selection endpoint");
+    return;
+  }
+  const anchorIndex = findClosestWordIndex(page, anchor);
+  const pointerIndex = findClosestWordIndex(page, pointer);
+  if (anchorIndex === null || pointerIndex === null ||
+    !wordHasRegion(page, anchorIndex) || !wordHasRegion(page, pointerIndex)) {
+    console.warn("Cannot constrain resize: endpoint has no text region");
+    return;
+  }
+  return (movingStart ? pointerIndex > anchorIndex : pointerIndex < anchorIndex)
+    ? wordCenter(page.words[anchorIndex].polygon)
+    : pointer;
+}
+
+export function excerptFromBounds(di: DocIntResponse, bounds: Bounds[]): string | undefined {
+  const excerpts: string[] = [];
+  for (const { pageNumber } of passagesFromBounds(bounds)) {
+    const page = di.analyzeResult.pages[pageNumber - 1];
+    const indices = page ? wordsInBounds(page, pageNumber, bounds) : [];
+    if (!page || !indices.length) {
+      console.warn("Cannot resize: citation passage contains no document words");
+      return;
+    }
+    excerpts.push(indices.map(index => page.words[index].content).join(" "));
+  }
+  return excerpts.join(" ");
+}
+
+export function hasWordAt(di: DocIntResponse, pageNumber: number, point: Point): boolean {
+  return !!di.analyzeResult.pages[pageNumber - 1]?.words.some(({ polygon }) =>
+    comparePointToPolygon(point, toPolygon4(polygon)) === 0);
 }
 
 export function getSelectionDetails(

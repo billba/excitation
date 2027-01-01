@@ -39,6 +39,21 @@ describe("HighlightSvg", () => {
     );
   });
 
+  it("scales citation coordinates independently on each rendered page axis", () => {
+    const svg = HighlightSvg({
+      polygons: [rectangle(1, 1, 2, 2)],
+      scaleX: 10,
+      scaleY: 20,
+    });
+    const [areas, outlines] = svg.props.children.props.children;
+    expect(bounds((areas as ReactElement<{ d: string }>[])[0].props.d))
+      .toEqual([10, 20, 20, 40]);
+    bounds((outlines as ReactElement<{ d: string }>[])[0].props.d)
+      .forEach((value, index) =>
+        expect(value).toBeCloseTo([8, 18, 22, 42][index])
+      );
+  });
+
   it("unions nearby padded rectangles without an internal seam", () => {
     const { areas, outlines } = paths([
       rectangle(1, 1, 2, 2),
@@ -98,5 +113,16 @@ describe("HighlightSvg", () => {
     expect(outline.props.strokeLinejoin).toBe("round");
     expect(outline.props.strokeLinecap).toBe("round");
     expect(outline.props.d).toContain("Q ");
+  });
+
+  it("renders a dashed outline when a passage is not current", () => {
+    const svg = HighlightSvg({
+      polygons: [rectangle(1, 1, 2, 2)],
+      dashed: true,
+    });
+    const [, outlines] = svg.props.children.props.children;
+    const outline = (outlines as ReactElement[])[0];
+
+    expect(outline.props.strokeDasharray).toBe("5 3");
   });
 });

@@ -9,6 +9,7 @@ import {
 } from "@fluentui/react-icons";
 import { type MouseEvent, useRef } from "react";
 import { Link } from "react-router";
+import { passagePageRange, passagesFromBounds } from "./Passages";
 
 interface Props {
   answer: string | undefined;
@@ -81,9 +82,6 @@ export const ApprovedCitations = ({ answer, addExcerptToAnswer }: Props) => {
   const { citations } = questions[questionIndex];
   const docFromId = useDocFromId();
 
-  const maxPageNumber = 1000;
-  const unlocatedPage = maxPageNumber;
-
   const nextUnansweredQuestion = questions.findIndex(
     ({ answer }) => answer === undefined
   );
@@ -95,19 +93,12 @@ export const ApprovedCitations = ({ answer, addExcerptToAnswer }: Props) => {
         ({ excerpt, documentId, bounds, review, citationId }) => {
           if (review !== Review.Approved) return <div key={citationId} />;
 
-          const pageNumbers = (bounds ?? [{ pageNumber: unlocatedPage }])
-            .map(({ pageNumber }) => pageNumber)
-            .sort();
-
-          const firstPage = pageNumbers[0];
-          const lastPage = pageNumbers[pageNumbers.length - 1];
-
-          const range =
-            firstPage == lastPage
-              ? firstPage == unlocatedPage
-                ? "Unable to locate citation"
-                : `Page ${firstPage}`
-              : `Pages ${firstPage}-${lastPage}`;
+          const pages = passagePageRange(passagesFromBounds(bounds));
+          const range = !pages
+            ? "Unable to locate citation"
+            : pages.firstPage === pages.lastPage
+              ? `Page ${pages.firstPage}`
+              : `Pages ${pages.firstPage}-${pages.lastPage}`;
 
           return (
             <div

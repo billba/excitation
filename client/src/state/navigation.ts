@@ -1,24 +1,121 @@
-import { getCitation, hasCitationContext, hasDocumentContext, getDocumentId, getPageNumber } from "../StateUtils";
+import { getCitation, getCitationPassages, getDocument, hasCitationContext, hasDocumentContext, getDocumentId, getPageNumber, isResizeMode, viewingCitationState } from "../StateUtils";
 import {
   ApplicationMode,
   BaseDocumentModeState,
   LoadedState,
+  SourceRevealIntent,
 } from "../Types";
-import {
-  citationHighlightsFor,
-  findNextUnreviewedCitation,
-} from "./citations";
+import { citationVerticalBounds } from "../viewerGeometry";
+import { neighboringPassage, passagesFromBounds, type Passage } from "../Passages";
+import { findNextUnreviewedCitation } from "./citations";
 
 function firstCitedPage(state: LoadedState, documentId: number): number | undefined {
   return state.questions[state.ux.questionIndex].citations
-    .filter(
-      (citation) =>
-        citation.documentId === documentId && citation.bounds
-    )
-    .flatMap(({ bounds }) =>
-      bounds!.map(({ pageNumber }) => pageNumber)
-    )
+    .filter(citation => citation.documentId === documentId)
+    .flatMap(citation => passagesFromBounds(citation.bounds).map(passage => passage.pageNumber))
     .sort((a, b) => a - b)[0];
+}
+
+function requestSourceReveal(
+  state: LoadedState,
+  documentId: number,
+  intent: SourceRevealIntent
+) {
+  const { pageNumber } = intent;
+  const citationId = intent.kind === "page" ? undefined : intent.citationId;
+  if (state.viewer.documentId !== documentId) {
+    state.viewer.pdfPageCount = undefined;
+    state.viewer.documentError = undefined;
+    state.viewer.pageGeometry = [];
+    state.viewer.visiblePageRange = undefined;
+  }
+  state.viewer.documentId = documentId;
+  if (
+    citationId !== undefined &&
+    state.viewer.pdfPageCount !== undefined &&
+    state.viewer.pdfPageCount !== getDocument(state, documentId).pages
+  ) {
+    return;
+  }
+  if (
+    (intent.kind === "citation" || intent.kind === "passage") &&
+    (state.viewer.previewCitationId !== citationId ||
+      (state.viewer.previewPassagePage !== undefined &&
+        state.viewer.previewPassagePage !== pageNumber))
+  ) {
+    state.viewer.previewCitationId = undefined;
+    state.viewer.previewPassagePage = undefined;
+  }
+  const visibleRange = state.viewer.visiblePageRange;
+  if (
+    visibleRange &&
+    (pageNumber < visibleRange.firstPage || pageNumber > visibleRange.lastPage)
+  ) {
+    state.viewer.visiblePageRange = undefined;
+  }
+  state.viewer.activePage = pageNumber;
+  state.viewer.sourceReveal = {
+    ...intent,
+    revision: (state.viewer.sourceReveal?.revision ?? 0) + 1,
+    documentId,
+  };
+}
+
+function currentPassage(state: LoadedState, documentId: number): Passage | undefined {
+  const { ux } = state;
+  if (!hasCitationContext(ux) || ux.documentId !== documentId) return undefined;
+  return getCitationPassages(state).find(passage => passage.pageNumber === ux.currentPassagePage);
+}
+
+function currentCitation(state: LoadedState, documentId: number): Passage[] | undefined {
+  const { ux } = state;
+  if (!hasCitationContext(ux) || ux.documentId !== documentId) return undefined;
+  return getCitationPassages(state);
+}
+
+function passageDirection(from: number, to: number): -1 | 1 | undefined {
+  return to > from ? 1 : to < from ? -1 : undefined;
+}
+
+function citationDirection(
+  state: LoadedState,
+  documentId: number,
+  target: Passage
+): -1 | 1 | undefined {
+  const current = currentPassage(state, documentId);
+  if (!current) return undefined;
+  const pageDirection = passageDirection(current.pageNumber, target.pageNumber);
+  if (pageDirection !== undefined) return pageDirection;
+
+  const positions = new Map([[target.pageNumber, { top: 0, scaleY: 1 }]]);
+  const top = (polygons: number[][]) =>
+    citationVerticalBounds([{ pageNumber: target.pageNumber, polygons }], positions)?.top;
+  const currentTop = top(current.polygons);
+  const targetTop = top(target.polygons);
+  return currentTop === undefined || targetTop === undefined
+    ? undefined
+    : passageDirection(currentTop, targetTop);
+}
+
+export function requestControlsReveal(
+  state: LoadedState,
+  documentId: number,
+  pageNumber: number,
+  citationId: string
+) {
+  requestSourceReveal(state, documentId, { kind: "controls", pageNumber, citationId });
+}
+
+function pageCountFor(state: LoadedState, documentId: number): number {
+  return state.viewer.documentId === documentId && state.viewer.pdfPageCount
+    ? state.viewer.pdfPageCount
+    : getDocument(state, documentId).pages;
+}
+
+function activePageFor(state: LoadedState, documentId: number): number | undefined {
+  return state.viewer.documentId === documentId
+    ? state.viewer.activePage ?? getPageNumber(state.ux)
+    : getPageNumber(state.ux);
 }
 
 export function isValidQuestionIndex(questionIndex: number, questionCount: number): boolean {
@@ -27,106 +124,205 @@ export function isValidQuestionIndex(questionIndex: number, questionCount: numbe
 
 function goto(state: LoadedState, pageNumber?: number, documentId?: number) {
   const currentDocId = getDocumentId(state.ux);
-  const currentPageNumber = getPageNumber(state.ux);
+  const currentPageNumber = currentDocId !== undefined &&
+    state.viewer.documentId === currentDocId
+    ? state.viewer.activePage ?? getPageNumber(state.ux)
+    : getPageNumber(state.ux);
   const newDocId = documentId ?? currentDocId;
-  let newPageNumber: number;
 
   if (newDocId === undefined) {
     console.error("Cannot go to page without document ID");
     return;
   }
 
-  if (newDocId === currentDocId) {
-    if (pageNumber === currentPageNumber) {
-      console.warn("Already on the requested page");
-      return;
-    }
-
-    newPageNumber = pageNumber ?? currentPageNumber!;
-
-    if (hasCitationContext(state.ux)) {
-      const pageNumbers = state.ux.citationHighlights.map(
-        ({ pageNumber }) => pageNumber
-      );
-      if (pageNumbers.includes(newPageNumber)) {
-        state.ux.pageNumber = newPageNumber;
-        return;
-      }
-    }
-  } else {
-    newPageNumber = firstCitedPage(state, newDocId) ?? 1;
+  const changingDocument = newDocId !== currentDocId;
+  const newPageNumber = changingDocument
+    ? firstCitedPage(state, newDocId) ?? 1
+    : pageNumber ?? currentPageNumber ?? 1;
+  const pageCount = pageCountFor(state, newDocId);
+  if (!Number.isInteger(newPageNumber) || newPageNumber < 1 || newPageNumber > pageCount) {
+    console.error(`Cannot navigate to page ${newPageNumber} of ${pageCount}`);
+    return;
   }
 
-  state.ux = {
-    mode: ApplicationMode.ViewingDocument,
-    questionIndex: state.ux.questionIndex,
-    documentId: newDocId,
-    pageNumber: newPageNumber,
-    largeAnswerPanel: state.ux.largeAnswerPanel,
-  };
+  const keepResizeDraft =
+    !changingDocument &&
+    isResizeMode(state.ux) &&
+    (newPageNumber === state.ux.pageNumber ||
+      (state.ux.mode === ApplicationMode.ResizePending &&
+        getCitationPassages(state).length > 1));
+  if (!changingDocument && isResizeMode(state.ux) && !keepResizeDraft) {
+    selectCitation(state, state.ux.citationId);
+  }
+
+  if (!changingDocument && hasCitationContext(state.ux)) {
+    if (getCitationPassages(state).some(passage => passage.pageNumber === newPageNumber)) {
+      state.ux.pageNumber = newPageNumber;
+      state.ux.currentPassagePage = newPageNumber;
+    }
+  } else {
+    state.ux = {
+      mode: ApplicationMode.ViewingDocument,
+      questionIndex: state.ux.questionIndex,
+      documentId: newDocId,
+      pageNumber: newPageNumber,
+      largeAnswerPanel: state.ux.largeAnswerPanel,
+    };
+  }
+
+  // Without a citation, the viewer shows the top of the page.
+  requestSourceReveal(state, newDocId, { kind: "page", pageNumber: newPageNumber });
+}
+
+function navigateCitationPage(state: LoadedState, direction: -1 | 1, fromPageNumber?: number) {
+  if (!hasCitationContext(state.ux)) {
+    console.error("Cannot navigate citation pages without a selected citation");
+    return;
+  }
+  const citation = getCitation(state, state.ux.citationId);
+  const currentPage = fromPageNumber ?? state.ux.currentPassagePage;
+  if (!citation || currentPage === undefined) {
+    console.error("Cannot navigate citation pages without citation and viewport context");
+    return;
+  }
+  const target = neighboringPassage(getCitationPassages(state), currentPage, direction);
+  if (!target) {
+    console.warn("No additional citation page in that direction");
+    return;
+  }
+
+  const citationId = citation.citationId;
+  const documentId = citation.documentId;
+  if (state.ux.mode === ApplicationMode.ResizingCitation) {
+    console.warn("Cannot navigate passages during a resize drag");
+    return;
+  }
+  const revealDirection = passageDirection(state.ux.currentPassagePage, target.pageNumber);
+  const passage = currentPassage(state, documentId);
+  const origin = passage && [passage];
+  if (hasCitationContext(state.ux)) {
+    state.ux.pageNumber = target.pageNumber;
+    state.ux.currentPassagePage = target.pageNumber;
+  }
+  requestSourceReveal(
+    state,
+    documentId,
+    {
+      kind: "passage",
+      pageNumber: target.pageNumber,
+      citationId,
+      polygons: target.polygons,
+      passageDirection: revealDirection,
+      origin,
+    }
+  );
+}
+
+function clearCitationSelection(state: LoadedState) {
+  if (hasDocumentContext(state.ux)) {
+    state.ux = {
+      mode: ApplicationMode.ViewingDocument,
+      questionIndex: state.ux.questionIndex,
+      documentId: state.ux.documentId,
+      pageNumber: state.ux.pageNumber ?? 1,
+      largeAnswerPanel: state.ux.largeAnswerPanel,
+    };
+  } else {
+    state.ux = {
+      mode: ApplicationMode.Idle,
+      questionIndex: state.ux.questionIndex,
+      largeAnswerPanel: state.ux.largeAnswerPanel,
+    };
+  }
+}
+
+interface CitationSelectionOptions {
+  reviewCitation?: true;
+  pageNumber?: number;
+  reveal?: boolean;
+  focusPassage?: boolean;
+  navigation?: boolean;
 }
 
 export function selectCitation(
   state: LoadedState,
   citationId?: string,
-  reviewCitations?: true
+  {
+    reviewCitation,
+    pageNumber,
+    reveal = true,
+    focusPassage = false,
+    navigation = false,
+  }: CitationSelectionOptions = {}
 ) {
   if (citationId == undefined) {
-    if (hasDocumentContext(state.ux)) {
-      state.ux = {
-        mode: ApplicationMode.ViewingDocument,
-        questionIndex: state.ux.questionIndex,
-        documentId: state.ux.documentId,
-        pageNumber: state.ux.pageNumber ?? 1,
-        largeAnswerPanel: state.ux.largeAnswerPanel,
-      };
-    } else {
-      state.ux = {
-        mode: ApplicationMode.Idle,
-        questionIndex: state.ux.questionIndex,
-        largeAnswerPanel: state.ux.largeAnswerPanel,
-      };
-    }
+    clearCitationSelection(state);
     return;
   }
-
   const citation = getCitation(state, citationId)!;
-  const citationHighlights = citationHighlightsFor(citation);
+  const passages = passagesFromBounds(citation.bounds);
 
-  if (citationHighlights.length === 0) {
-    if (hasDocumentContext(state.ux)) {
-      state.ux = {
-        mode: ApplicationMode.ViewingDocument,
-        questionIndex: state.ux.questionIndex,
-        documentId: state.ux.documentId,
-        pageNumber: state.ux.pageNumber ?? 1,
-        largeAnswerPanel: state.ux.largeAnswerPanel,
-      };
-    } else {
-      state.ux = {
-        mode: ApplicationMode.Idle,
-        questionIndex: state.ux.questionIndex,
-        largeAnswerPanel: state.ux.largeAnswerPanel,
-      };
-    }
+  if (passages.length === 0) {
+    clearCitationSelection(state);
     return;
   }
 
-  state.ux = {
-    mode: ApplicationMode.ViewingCitation,
-    questionIndex: state.ux.questionIndex,
-    documentId: citation.documentId,
-    pageNumber: citationHighlights[0].pageNumber,
-    citationId: citation.citationId,
-    citationHighlights,
-    largeAnswerPanel: reviewCitations
-      ? undefined
-      : state.ux.largeAnswerPanel,
-  };
+  // The page to show, such as the one the user clicked.
+  const requestedPage = pageNumber ?? (
+    hasCitationContext(state.ux) && state.ux.citationId === citationId
+      ? state.ux.currentPassagePage
+      : undefined
+  );
+  const target =
+    passages.find(passage => passage.pageNumber === requestedPage) ?? passages[0];
+  const navigatingCitation = navigation ||
+    (hasCitationContext(state.ux) && state.ux.citationId !== citationId);
+  const direction = navigatingCitation
+    ? citationDirection(state, citation.documentId, target)
+    : undefined;
+  const placement = !hasCitationContext(state.ux) || state.ux.documentId !== citation.documentId
+    ? "center"
+    : "contextual";
+  // Only leaving another citation gives a place to keep.
+  const origin = navigatingCitation &&
+    hasCitationContext(state.ux) && state.ux.citationId !== citationId
+      ? currentCitation(state, citation.documentId)
+      : undefined;
+
+  state.ux = viewingCitationState(
+    {
+      questionIndex: state.ux.questionIndex,
+      largeAnswerPanel: reviewCitation ? undefined : state.ux.largeAnswerPanel,
+    },
+    citation,
+    target.pageNumber
+  );
+  if (reveal) {
+    const targetReveal = {
+      pageNumber: target.pageNumber,
+      citationId: citation.citationId,
+      polygons: target.polygons,
+      focusPassageId: focusPassage ? `${citation.citationId}-${target.pageNumber}` : undefined,
+    };
+    requestSourceReveal(
+      state,
+      citation.documentId,
+      navigatingCitation
+        ? { ...targetReveal, kind: "citation", placement, passageDirection: direction, origin }
+        : { ...targetReveal, kind: "initial" }
+    );
+  }
+}
+
+/** Selects without scrolling, since editing a citation is not navigation. */
+export function reselectCitation(state: LoadedState, citationId: string) {
+  selectCitation(state, citationId, { reveal: false });
 }
 
 export function removeCitation(state: LoadedState, citationId: string) {
-  const { documentId, pageNumber } = state.ux as BaseDocumentModeState;
+  const { documentId } = state.ux as BaseDocumentModeState;
+  const pageNumber =
+    activePageFor(state, documentId) ?? getPageNumber(state.ux) ?? 1;
   const citations = state.questions[state.ux.questionIndex].citations;
   const citationIndex = citations.findIndex(
     (citation) => citation.citationId === citationId
@@ -171,17 +367,31 @@ function selectQuestion(state: LoadedState, questionIndex: number) {
   );
 
   if (nextCitation) {
-    const citationHighlights = citationHighlightsFor(nextCitation);
-    if (citationHighlights.length > 0) {
-      state.ux = {
-        mode: ApplicationMode.ViewingCitation,
-        questionIndex,
-        documentId: nextCitation.documentId,
-        pageNumber: citationHighlights[0].pageNumber,
-        citationId: nextCitation.citationId,
-        citationHighlights,
-        largeAnswerPanel,
-      };
+    const passages = passagesFromBounds(nextCitation.bounds);
+    if (passages.length > 0) {
+      const direction = citationDirection(state, nextCitation.documentId, passages[0]);
+      const placement = !hasCitationContext(state.ux) || state.ux.documentId !== nextCitation.documentId
+        ? "center"
+        : "contextual";
+      const origin = currentCitation(state, nextCitation.documentId);
+      state.ux = viewingCitationState(
+        { questionIndex, largeAnswerPanel },
+        nextCitation,
+        passages[0].pageNumber
+      );
+      requestSourceReveal(
+        state,
+        nextCitation.documentId,
+        {
+          kind: "citation",
+          pageNumber: passages[0].pageNumber,
+          citationId: nextCitation.citationId,
+          polygons: passages[0].polygons,
+          passageDirection: direction,
+          placement,
+          origin,
+        }
+      );
       return;
     }
   }
@@ -194,12 +404,17 @@ function selectQuestion(state: LoadedState, questionIndex: number) {
 }
 
 export type NavigationAction =
-  | { type: "selectCitation"; citationId?: string; reviewCitation?: true }
+  | { type: "selectCitation"; citationId?: string; reviewCitation?: true; pageNumber?: number; reveal?: boolean; focusPassage?: true }
+  | { type: "previewCitation"; citationId?: string; passagePage?: number }
+  | { type: "setCurrentPassage"; citationId: string; pageNumber: number; reveal?: true }
+  | { type: "revealPendingCitation" }
   | { type: "gotoQuestion"; questionIndex: number }
   | { type: "prevQuestion" }
   | { type: "nextQuestion" }
   | { type: "prevPage" }
   | { type: "nextPage" }
+  | { type: "prevCitationPage"; fromPageNumber?: number }
+  | { type: "nextCitationPage"; fromPageNumber?: number }
   | { type: "goto"; documentId?: number; pageNumber?: number };
 
 export function handleNavigationAction(
@@ -207,6 +422,41 @@ export function handleNavigationAction(
   action: NavigationAction
 ) {
   switch (action.type) {
+    case "previewCitation":
+      state.viewer.previewCitationId = action.citationId;
+      state.viewer.previewPassagePage = action.passagePage;
+      break;
+
+    case "setCurrentPassage": {
+      if (!hasCitationContext(state.ux) || state.ux.citationId !== action.citationId) break;
+      const target = getCitationPassages(state).find(passage => passage.pageNumber === action.pageNumber);
+      if (!target) break;
+      if (state.ux.mode === ApplicationMode.ResizingCitation && state.ux.pageNumber !== action.pageNumber) {
+        console.warn("Cannot navigate passages during a resize drag");
+        break;
+      }
+      const direction = passageDirection(state.ux.currentPassagePage, action.pageNumber);
+      const passage = currentPassage(state, state.ux.documentId);
+      const origin = passage && [passage];
+      state.ux.currentPassagePage = action.pageNumber;
+      state.ux.pageNumber = action.pageNumber;
+      if (action.reveal) {
+        requestSourceReveal(
+          state,
+          state.ux.documentId,
+          {
+            kind: "passage",
+            pageNumber: action.pageNumber,
+            citationId: action.citationId,
+            polygons: target.polygons,
+            passageDirection: direction,
+            origin,
+          }
+        );
+      }
+      break;
+    }
+
     case "selectCitation":
       if (
         state.ux.mode === ApplicationMode.PendingCitation &&
@@ -214,8 +464,75 @@ export function handleNavigationAction(
       ) {
         break;
       }
-      selectCitation(state, action.citationId, action.reviewCitation);
+      // Choosing the selected citation again only reveals it, keeping any resize draft.
+      if (hasCitationContext(state.ux) && state.ux.citationId === action.citationId) {
+        if (state.ux.mode === ApplicationMode.ResizingCitation && action.pageNumber !== undefined &&
+          action.pageNumber !== state.ux.pageNumber) {
+          console.warn("Cannot navigate passages during a resize drag");
+          break;
+        }
+        const currentPassagePage = state.ux.currentPassagePage;
+        const passages = getCitationPassages(state);
+        if (passages.length === 0) {
+          clearCitationSelection(state);
+          break;
+        }
+        const target =
+          passages.find(passage => passage.pageNumber === action.pageNumber) ??
+          (action.pageNumber === undefined
+            ? passages.find(passage => passage.pageNumber === currentPassagePage)
+            : undefined) ??
+          passages[0];
+        state.ux.pageNumber = target.pageNumber;
+        state.ux.currentPassagePage = target.pageNumber;
+        if (action.reviewCitation) state.ux.largeAnswerPanel = undefined;
+        if (action.reveal !== false) {
+          // Going to the current or first passage selects the citation as a whole.
+          const selectsCitation = target.pageNumber === currentPassagePage ||
+            target.pageNumber === passages[0].pageNumber;
+          const targetReveal = {
+            pageNumber: target.pageNumber,
+            citationId: state.ux.citationId,
+            polygons: target.polygons,
+            focusPassageId: action.focusPassage ? `${state.ux.citationId}-${target.pageNumber}` : undefined,
+            passageDirection: passageDirection(currentPassagePage, target.pageNumber),
+          };
+          requestSourceReveal(
+            state,
+            state.ux.documentId,
+            selectsCitation
+              ? { ...targetReveal, kind: "citation", placement: "contextual" }
+              : { ...targetReveal, kind: "passage" }
+          );
+        }
+        break;
+      }
+      selectCitation(state, action.citationId, {
+        reviewCitation: action.reviewCitation,
+        pageNumber: action.pageNumber,
+        reveal: action.reveal !== false,
+        focusPassage: action.focusPassage,
+        navigation: true,
+      });
       break;
+
+    case "revealPendingCitation": {
+      if (state.ux.mode !== ApplicationMode.PendingCitation) break;
+      const { documentId, pageNumber, bounds } = state.ux;
+      requestSourceReveal(
+        state,
+        documentId,
+        {
+          kind: "passage",
+          pageNumber,
+          citationId: "pending",
+          polygons: bounds
+            .filter(bound => bound.pageNumber === pageNumber)
+            .map(bound => bound.polygon),
+        }
+      );
+      break;
+    }
 
     case "prevQuestion":
       selectQuestion(state, state.ux.questionIndex - 1);
@@ -230,11 +547,25 @@ export function handleNavigationAction(
       break;
 
     case "prevPage":
-      goto(state, (state.ux as BaseDocumentModeState).pageNumber - 1);
+      goto(state, (activePageFor(
+        state,
+        (state.ux as BaseDocumentModeState).documentId
+      ) ?? (state.ux as BaseDocumentModeState).pageNumber) - 1);
       break;
 
     case "nextPage":
-      goto(state, (state.ux as BaseDocumentModeState).pageNumber + 1);
+      goto(state, (activePageFor(
+        state,
+        (state.ux as BaseDocumentModeState).documentId
+      ) ?? (state.ux as BaseDocumentModeState).pageNumber) + 1);
+      break;
+
+    case "prevCitationPage":
+      navigateCitationPage(state, -1, action.fromPageNumber);
+      break;
+
+    case "nextCitationPage":
+      navigateCitationPage(state, 1, action.fromPageNumber);
       break;
 
     case "goto":

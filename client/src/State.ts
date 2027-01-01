@@ -6,6 +6,7 @@ import {
   type Action,
   ApplicationMode,
   AsyncErrorState,
+  BaseUXState,
   Event,
   Form,
   FormDocument,
@@ -13,19 +14,20 @@ import {
   LoadedState,
   Question,
   State,
-  UXState,
+  SourceReveal,
+  ViewerPageGeometry,
 } from "./Types";
-import { isResizeMode } from "./StateUtils";
+import { getDocument, hasDocumentContext, isResizeMode, viewingCitationState } from "./StateUtils";
+import { passagesFromBounds } from "./Passages";
 import { loadFormData } from "./DocumentIntelligence";
 import {
   citationBaseline,
-  citationHighlightsFor,
   findNextUnreviewedCitation,
 } from "./state/citations";
 import {
   handleNavigationAction,
   isValidQuestionIndex,
-  selectCitation,
+  reselectCitation,
 } from "./state/navigation";
 import { handleAsyncAction } from "./state/async";
 import { handleResizeAction } from "./state/citation-resize";
@@ -43,7 +45,21 @@ export type FormAction =
       docs: FormDocument[];
     };
 
-export type ViewerAction = { type: "setViewerSize"; width: number; height: number };
+export type ViewerAction =
+  | {
+      type: "setPdfPageMetadata";
+      documentId: number;
+      pageCount: number;
+      pages: ViewerPageGeometry[];
+    }
+  | { type: "setPdfLoadError"; documentId: number; error: string }
+  | {
+      type: "setViewportPages";
+      documentId: number;
+      activePage: number;
+      firstVisiblePage: number;
+      lastVisiblePage: number;
+    };
 
 export function useLoadForm(formId: number, questionIndex = 0) {
   const [state, dispatch] = useAppState();
@@ -89,38 +105,59 @@ export function useLoadForm(formId: number, questionIndex = 0) {
   }, [dispatch, formId, questionIndex, state]);
 }
 
-function initialUXState(
-  questionIndex: number,
-  { citations, answer }: Question
-): UXState {
-  if (citations.length === 0) {
-    return {
-      questionIndex,
-      mode: ApplicationMode.Idle,
-      largeAnswerPanel: answer === undefined ? undefined : true,
-    };
+// Reverting a review restores the review, not the selection or view.
+function revert(state: LoadedState): State {
+  const { prevState, event } = state.asyncState as AsyncErrorState;
+  if (event.type === "updateReview") {
+    return { ...prevState as LoadedState, ux: state.ux, viewer: state.viewer };
   }
-
-  const citation = findNextUnreviewedCitation(citations);
-
-  if (!citation) {
-    return {
-      largeAnswerPanel: answer === undefined ? undefined : true,
-      questionIndex,
-      mode: ApplicationMode.Idle,
-    };
-  }
-
-  const citationHighlights = citationHighlightsFor(citation);
+  if (prevState.formStatus !== FormStatus.Loaded ||
+    prevState.viewer.documentId !== state.viewer.documentId) return prevState;
 
   return {
+    ...prevState,
+    viewer: {
+      ...prevState.viewer,
+      pdfPageCount: state.viewer.pdfPageCount,
+      documentError: state.viewer.documentError,
+      pageGeometry: state.viewer.pageGeometry,
+      activePage: state.viewer.activePage,
+      visiblePageRange: state.viewer.visiblePageRange,
+    },
+  };
+}
+
+function initialQuestionState(
+  questionIndex: number,
+  { citations, answer }: Question
+): Pick<LoadedState, "ux" | "viewer"> {
+  const context: BaseUXState = {
     questionIndex,
-    mode: ApplicationMode.ViewingCitation,
-    documentId: citation.documentId,
-    pageNumber: citationHighlights[0]?.pageNumber ?? 1,
-    citationId: citation.citationId,
-    citationHighlights,
     largeAnswerPanel: answer === undefined ? undefined : true,
+  };
+  const citation = findNextUnreviewedCitation(citations);
+  const passage = passagesFromBounds(citation?.bounds)[0];
+  const pageNumber = passage?.pageNumber ?? 1;
+  const sourceReveal: SourceReveal | undefined = citation
+    ? {
+        kind: "initial",
+        revision: 1,
+        documentId: citation.documentId,
+        pageNumber,
+        citationId: citation.citationId,
+        polygons: passage?.polygons,
+      }
+    : undefined;
+  return {
+    ux: citation
+      ? viewingCitationState(context, citation, pageNumber)
+      : { ...context, mode: ApplicationMode.Idle },
+    viewer: {
+      documentId: sourceReveal?.documentId,
+      activePage: sourceReveal?.pageNumber,
+      pageGeometry: [],
+      sourceReveal,
+    },
   };
 }
 
@@ -130,7 +167,7 @@ export function appReducer(prevState: State, action: Action): State {
       (prevState.asyncState.event.type === "addCitation" ||
         prevState.asyncState.event.type === "deleteCitation" ||
         (prevState.asyncState.event.type === "updateBounds" && prevState.asyncState.event.excerpt !== undefined)) &&
-      !["asyncLoading", "asyncSuccess", "asyncError", "asyncRetry", "asyncRevert", "errorAddSelection", "errorDeleteCitation", "errorUpdateBounds", "setViewerSize"].includes(action.type)) {
+      !["asyncLoading", "asyncSuccess", "asyncError", "asyncRetry", "asyncRevert", "errorAddSelection", "errorDeleteCitation", "errorUpdateBounds", "setPdfPageMetadata", "setPdfLoadError", "setViewportPages"].includes(action.type)) {
       console.warn("Cannot change the citation while it is being saved");
       return prevState;
     }
@@ -176,16 +213,17 @@ export function appReducer(prevState: State, action: Action): State {
                   baseline: citationBaseline(citation),
                 })),
               }));
+              const { ux, viewer } = initialQuestionState(
+                questionIndex,
+                questions[questionIndex]
+              );
               newState = {
                 ...form,
                 questions,
                 formStatus: FormStatus.Loaded,
-                ux: initialUXState(
-                  questionIndex,
-                  questions[questionIndex]
-                ),
+                ux,
                 asyncState: { status: "idle" },
-                viewer: { width: 1024, height: 768 },
+                viewer,
                 docs,
               };
             }
@@ -205,32 +243,115 @@ export function appReducer(prevState: State, action: Action): State {
 
         newState =
           action.type === "asyncRevert"
-            ? (prevState.asyncState as AsyncErrorState).prevState
+            ? revert(prevState)
             : create<LoadedState>(prevState, (state) => {
               if (isResizeMode(state.ux) &&
                 ["reviewCitation", "updateAnswer"].includes(action.type)) {
-                selectCitation(state, state.ux.citationId);
+                reselectCitation(state, state.ux.citationId);
               }
 
               switch (action.type) {
+                case "previewCitation":
                 case "selectCitation":
+                case "setCurrentPassage":
+                case "revealPendingCitation":
                 case "prevQuestion":
                 case "nextQuestion":
                 case "gotoQuestion":
                 case "prevPage":
                 case "nextPage":
+                case "prevCitationPage":
+                case "nextCitationPage":
                 case "goto":
                   handleNavigationAction(state, action);
                   break;
 
-                case "setViewerSize": {
-                  const { width, height } = action;
-                  state.viewer = { width, height };
+                case "setPdfPageMetadata": {
+                  if (!Number.isInteger(action.pageCount) || action.pageCount < 1 ||
+                    !hasDocumentContext(state.ux) || state.ux.documentId !== action.documentId) {
+                    console.error("Cannot set PDF page metadata for the active document", action.documentId);
+                    break;
+                  }
+                  const sameDocumentMetadata = state.viewer.documentId === action.documentId &&
+                    state.viewer.pdfPageCount === action.pageCount;
+                  const pageGeometry = sameDocumentMetadata
+                    ? state.viewer.pageGeometry.slice()
+                    : new Array<ViewerPageGeometry>(action.pageCount);
+                  for (const page of action.pages) {
+                    if (
+                      !Number.isInteger(page.pageNumber) ||
+                      page.pageNumber < 1 ||
+                      page.pageNumber > action.pageCount
+                    ) {
+                      console.error("Ignoring invalid PDF page geometry", page);
+                      continue;
+                    }
+                    pageGeometry[page.pageNumber - 1] = page;
+                  }
+                  const countMismatch =
+                    action.pageCount !== getDocument(state, action.documentId).pages;
+                  const reveal = state.viewer.sourceReveal;
+                  const revealCitationPage =
+                    !sameDocumentMetadata &&
+                    countMismatch &&
+                    reveal?.documentId === action.documentId &&
+                    reveal.kind !== "page";
+                  const requestedPage = state.viewer.documentId === action.documentId
+                    ? state.viewer.activePage ?? state.ux.pageNumber
+                    : state.ux.pageNumber;
+                  state.viewer = {
+                    ...state.viewer,
+                    documentId: action.documentId,
+                    pdfPageCount: action.pageCount,
+                    documentError: undefined,
+                    pageGeometry,
+                    activePage: revealCitationPage
+                      ? 1
+                      : Math.max(1, Math.min(action.pageCount, requestedPage)),
+                    visiblePageRange: sameDocumentMetadata ? state.viewer.visiblePageRange : undefined,
+                  };
+                  break;
+                }
+
+                case "setPdfLoadError": {
+                  if (!hasDocumentContext(state.ux) || state.ux.documentId !== action.documentId) {
+                    console.error("Cannot set PDF load error for the active document", action.documentId);
+                    break;
+                  }
+                  state.viewer = {
+                    ...state.viewer,
+                    documentId: action.documentId,
+                    documentError: action.error,
+                  };
+                  break;
+                }
+
+                case "setViewportPages": {
+                  if (!Number.isInteger(action.activePage) || action.activePage < 1 ||
+                    action.activePage > (state.viewer.pdfPageCount ?? 0) ||
+                    !Number.isInteger(action.firstVisiblePage) ||
+                    !Number.isInteger(action.lastVisiblePage) ||
+                    action.firstVisiblePage < 1 ||
+                    action.lastVisiblePage > (state.viewer.pdfPageCount ?? 0) ||
+                    action.firstVisiblePage > action.lastVisiblePage ||
+                    !hasDocumentContext(state.ux) ||
+                    state.ux.documentId !== action.documentId) {
+                    console.error("Cannot set invalid PDF viewport page range", action);
+                    break;
+                  }
+                  state.viewer = {
+                    ...state.viewer,
+                    documentId: action.documentId,
+                    activePage: action.activePage,
+                    visiblePageRange: {
+                      firstPage: action.firstVisiblePage,
+                      lastPage: action.lastVisiblePage,
+                    },
+                  };
                   break;
                 }
 
                 case "reviewCitation":
-                case "errorReviewCitation":
                   handleCitationReviewAction(state, action, prevState);
                   break;
 
@@ -346,7 +467,7 @@ export const useAsyncStateMachine = () => {
           console.log("caught me an error", error);
           dispatch({ type: "asyncError", error: error instanceof Error ? error.message : String(error) });
           document.getSelection()?.empty();
-          dispatch(onError);
+          if (onError) dispatch(onError);
         } finally {
           sending.current = false;
         }

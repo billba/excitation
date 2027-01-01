@@ -1,4 +1,4 @@
-import { useAppState } from "./State";
+import { useAppState, useDispatchAppState } from "./State";
 import { sortBy } from "./Utility";
 import {
   ReactNode,
@@ -6,7 +6,7 @@ import {
 } from "react";
 import { ApplicationMode, LoadedState, Citation, Review } from "./Types";
 import { CitationUX } from "./Citation";
-import { getDocumentId, hasCitationContext } from "./StateUtils";
+import { getDocumentId, hasCitationContext, isResizeMode } from "./StateUtils";
 import {
   DocumentRegular,
   DocumentOnePageRegular,
@@ -14,6 +14,7 @@ import {
   DocumentOnePageAddRegular,
 } from "@fluentui/react-icons";
 import { useAsyncHelper, useDispatchHandler } from "./Hooks";
+import { passagePageRange, passagesFromBounds } from "./Passages";
 
 const maxPageNumber = 1000;
 const unlocatedPage = maxPageNumber;
@@ -65,14 +66,10 @@ export function Sidebar() {
           .filter((citation) => citation.documentId === doc.documentId)
           // some citations span pages, so we gather first and last pages
           .map((citation) => {
-            const pageNumbers = (
-              citation.bounds ?? [{ pageNumber: unlocatedPage }]
-            )
-              .map(({ pageNumber }) => pageNumber)
-              .sort((a, b) => a - b);
+            const range = passagePageRange(passagesFromBounds(citation.bounds));
             return {
-              firstPage: pageNumbers[0],
-              lastPage: pageNumbers[pageNumbers.length - 1],
+              firstPage: range?.firstPage ?? unlocatedPage,
+              lastPage: range?.lastPage ?? unlocatedPage,
               citation,
             };
           })
@@ -170,7 +167,9 @@ const SidebarDocument = ({
   ux: LoadedState["ux"];
   selectedCitationId: string | undefined;
 }) => {
-  const { dispatchUnlessError } = useDispatchHandler();
+  const { dispatchHandler, dispatchUnlessError } = useDispatchHandler();
+  const { isAsyncing, isError } = useAsyncHelper();
+  const dispatch = useDispatchAppState();
 
   return (
     <div className="doc">
@@ -187,13 +186,7 @@ const SidebarDocument = ({
           <button
             type="button"
             className="pending-citation"
-            onClick={(event) => {
-              event.stopPropagation();
-              document.getElementById("pending-citation-highlight")?.scrollIntoView({
-                block: "center",
-                inline: "nearest",
-              });
-            }}
+            onClick={dispatchHandler({ type: "revealPendingCitation" })}
           >
             <strong>Pending citation</strong>
             <span>Page {ux.pageNumber}: {ux.excerpt}</span>
@@ -218,14 +211,77 @@ const SidebarDocument = ({
               prevPageGroupSelected={prevPageGroupSelected}
               nextPageGroupSelected={nextPageGroupSelected}
               key={key}
-              onClick={
-                pageGroupSelected
-                  ? undefined
-                  : dispatchUnlessError({
+              onClick={dispatchUnlessError({
+                type: "selectCitation",
+                citationId,
+                pageNumber: firstPage,
+              })}
+              onHover={hovered => dispatch({
+                type: "previewCitation",
+                citationId: hovered ? citationId : undefined,
+              })}
+              citationId={citationId}
+              onKeyboardFocus={() => {
+                // Focus follows selection, except where that would discard a draft.
+                if (!isError && selectedCitationId !== citationId && !isResizeMode(ux) &&
+                  ux.mode !== ApplicationMode.PendingCitation) {
+                  dispatch({ type: "selectCitation", citationId });
+                }
+              }}
+              onKeyDown={event => {
+                if (event.altKey || event.ctrlKey || event.metaKey) return;
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  dispatch({
                     type: "selectCitation",
                     citationId,
-                  })
-              }
+                    pageNumber: firstPage,
+                    focusPassage: true,
+                  });
+                } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+                  event.preventDefault();
+                  const direction = event.key === "ArrowUp" ? -1 : 1;
+                  const target = pageGroups[key + direction];
+                  if (target) {
+                    dispatch({
+                      type: "selectCitation",
+                      citationId: target.citation.citationId,
+                    });
+                    window.requestAnimationFrame(() => {
+                      window.document
+                        .querySelector<HTMLElement>(
+                          `[data-citation-sidebar-id="${target.citation.citationId}"]`
+                        )
+                        ?.focus();
+                    });
+                  }
+                } else if (
+                  !isAsyncing &&
+                  !event.altKey &&
+                  !event.ctrlKey &&
+                  !event.metaKey &&
+                  (event.key.toLowerCase() === "a" ||
+                    event.key.toLowerCase() === "r")
+                ) {
+                  event.preventDefault();
+                  // Never review a citation other than the selected one.
+                  if (selectedCitationId !== citationId) return;
+                  if (isResizeMode(ux)) {
+                    if (ux.mode === ApplicationMode.ResizePending &&
+                      event.key.toLowerCase() === "a") {
+                      dispatch({ type: "completeResize" });
+                    }
+                    return;
+                  }
+                  dispatch({
+                    type: "reviewCitation",
+                    citationId,
+                    review: event.key.toLowerCase() === "a"
+                      ? Review.Approved
+                      : Review.Rejected,
+                  });
+                }
+              }}
             >
               <CitationUX
                 key={citationId}
@@ -349,6 +405,10 @@ const PageGroupHeader = ({
   prevPageGroupSelected,
   nextPageGroupSelected,
   onClick,
+  onHover,
+  citationId,
+  onKeyboardFocus,
+  onKeyDown,
   children,
 }: {
   firstPage: number;
@@ -357,12 +417,26 @@ const PageGroupHeader = ({
   prevPageGroupSelected: boolean;
   nextPageGroupSelected: boolean;
   onClick?: (event: React.MouseEvent) => void;
+  onHover: (hovered: boolean) => void;
+  citationId: string;
+  onKeyboardFocus: () => void;
+  onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => void;
   children: ReactNode;
 }) => (
   <div
     className={`page-group ${pageGroupSelected ? "selected" : "unselected"}`}
     key={firstPage * maxPageNumber + lastPage}
     onClick={onClick}
+    role="button"
+    tabIndex={0}
+    data-citation-sidebar-id={citationId}
+    // A click also focuses, but selects through onClick.
+    onFocus={event => {
+      if (event.currentTarget.matches(":focus-visible")) onKeyboardFocus();
+    }}
+    onKeyDown={onKeyDown}
+    onMouseEnter={() => onHover(true)}
+    onMouseLeave={() => onHover(false)}
   >
     <div
       className={`page-header ${pageGroupSelected ? "selected" : "unselected"}`}

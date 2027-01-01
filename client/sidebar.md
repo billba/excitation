@@ -25,7 +25,7 @@ The user can:
 * select another document by clicking its header
 * select a citation by clicking its entry, which displays that citation in the document viewer
 
-Clicking the already-selected citation entry clears the citation selection and returns to document-viewing mode.
+Clicking the already-selected citation entry goes to its first passage; it does not clear the selection. See the [citation and passage navigation rules](./citation-navigation.md) for scrolling behavior.
 
 ## Pending citations
 

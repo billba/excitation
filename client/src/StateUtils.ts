@@ -1,5 +1,6 @@
 import {
   ApplicationMode,
+  BaseUXState,
   UXState,
   ViewingDocumentModeState,
   ViewingCitationModeState,
@@ -12,6 +13,23 @@ import {
   Citation,
   Review,
 } from "./Types";
+import { passagesFromBounds, type Passage } from "./Passages";
+
+export function viewingCitationState(
+  context: BaseUXState,
+  citation: Citation,
+  pageNumber: number
+): ViewingCitationModeState {
+  return {
+    mode: ApplicationMode.ViewingCitation,
+    questionIndex: context.questionIndex,
+    documentId: citation.documentId,
+    pageNumber,
+    citationId: citation.citationId,
+    currentPassagePage: pageNumber,
+    largeAnswerPanel: context.largeAnswerPanel,
+  };
+}
 
 export function isResizeMode(ux: UXState): ux is ResizingCitationModeState | ResizePendingModeState {
   return ux.mode === ApplicationMode.ResizingCitation || ux.mode === ApplicationMode.ResizePending;
@@ -21,7 +39,6 @@ export function canResizeCitation(citation?: Citation): boolean {
   const bounds = citation?.bounds;
   return citation?.review === Review.Unreviewed && !!bounds?.length &&
     bounds.every(bound => Number.isInteger(bound.pageNumber) && bound.pageNumber > 0 &&
-      bound.pageNumber === bounds[0].pageNumber &&
       bound.polygon.length === 8 && bound.polygon.every(Number.isFinite) &&
       bound.polygon[4] > bound.polygon[0] && bound.polygon[5] > bound.polygon[1]);
 }
@@ -73,4 +90,14 @@ export function getCitation(state: LoadedState, citationId?: string): Citation |
   citationId = citationId ?? (hasCitationContext(ux) ? ux.citationId : undefined);
   
   return questions[ux.questionIndex].citations.find(c => c.citationId === citationId);
+}
+
+export function getCitationPassages(state: LoadedState, citationId?: string): Passage[] {
+  const citation = getCitation(state, citationId);
+  const { ux } = state;
+  return passagesFromBounds(
+    isResizeMode(ux) && ux.citationId === citation?.citationId
+      ? ux.currentBounds
+      : citation?.bounds
+  );
 }
