@@ -195,6 +195,7 @@ describe("pending citations", () => {
       { current: undefined },
       { current: undefined },
       { current: false },
+      { current: 0 },
     ];
     const citation: Citation = {
       citationId: "other", documentId: 1, excerpt: "existing",
@@ -671,6 +672,120 @@ describe("pending citations", () => {
     expect(loadedState().ux).toEqual(previousUX);
     store.set(stateAtom, { type: "goto", pageNumber: 3 });
     expect(loadedState().viewer.activePage).toBe(3);
+  });
+
+  describe("progressive PDF geometry", () => {
+    function loadDocument(pageCount: number) {
+      const { metadata, questions } = loadedState();
+      store = createStore();
+      store.set(stateAtom, { type: "loadForm" });
+      store.set(stateAtom, {
+        type: "loadFormSuccess", questionIndex: 0, docs: [{ ...doc, pages: pageCount }],
+        form: { metadata, questions },
+      });
+    }
+
+    function pdfPage() {
+      return { rotate: 0, getViewport: () => ({ width: 576, height: 792 }) };
+    }
+
+    function documentElement() {
+      const element = findElement(renderViewer(), candidate => !!candidate.props.onLoadSuccess);
+      if (!element) throw new Error("Missing PDF document");
+      return element;
+    }
+
+    it("renders immediately, prioritizes the visible window, and bounds background concurrency", async () => {
+      loadDocument(12);
+      store.set(stateAtom, { type: "goto", pageNumber: 8 });
+      const pending = new Map<number, () => void>();
+      let inFlight = 0;
+      let maxInFlight = 0;
+      const getPage = vi.fn((pageNumber: number) => new Promise<ReturnType<typeof pdfPage>>(resolve => {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        pending.set(pageNumber, () => {
+          pending.delete(pageNumber);
+          inFlight -= 1;
+          resolve(pdfPage());
+        });
+      }));
+      const loading = documentElement().props.onLoadSuccess({ numPages: 12, getPage });
+      expect(loadedState().viewer.pdfPageCount).toBe(12);
+      expect(getPage.mock.calls.map(([page]) => page)).toEqual([7, 8, 9]);
+      const tree = renderViewer();
+      expect(findElements(tree, element => element.props.className === "viewer-page")
+        .map(element => element.props.pageNumber)).toEqual([7, 8, 9]);
+      expect(findElements(tree, element => element.type === CitationOverlay)
+        .every(element => !element.props.citationInteractionsEnabled)).toBe(true);
+      store.set(stateAtom, {
+        type: "setViewportPages", documentId: 1,
+        activePage: 8, firstVisiblePage: 7, lastVisiblePage: 9,
+      });
+      pending.get(8)!();
+      await vi.waitFor(() => expect(loadedState().viewer.pageGeometry[7]).toEqual({
+        pageNumber: 8, width: 576, height: 792, rotation: 0,
+      }));
+      expect(getPage).toHaveBeenCalledTimes(3);
+      expect(loadedState().viewer.visiblePageRange).toEqual({ firstPage: 7, lastPage: 9 });
+      pending.get(7)!();
+      pending.get(9)!();
+      let completed = 3;
+      while (completed < 12) {
+        await vi.waitFor(() => expect(pending.size).toBeGreaterThan(0));
+        const finishPages = Array.from(pending.values());
+        completed += finishPages.length;
+        finishPages.forEach(finish => finish());
+      }
+      await loading;
+      expect(maxInFlight).toBeLessThanOrEqual(4);
+      expect(getPage).toHaveBeenCalledTimes(12);
+      expect(new Set(getPage.mock.calls.map(([page]) => page)).size).toBe(12);
+      expect(loadedState().viewer.pageGeometry.every(page => page.width === 576)).toBe(true);
+      expect(loadedState().viewer).toMatchObject({
+        activePage: 8, visiblePageRange: { firstPage: 7, lastPage: 9 },
+      });
+    });
+
+    it("reports a page geometry failure without blocking other pages", async () => {
+      loadDocument(2);
+      const error = new Error("Cannot load page");
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        await documentElement().props.onLoadSuccess({
+          numPages: 2,
+          getPage: (page: number) => page === 1 ? Promise.reject(error) : Promise.resolve(pdfPage()),
+        });
+        expect(log).toHaveBeenCalledWith("Unable to determine geometry for PDF page 1.", error);
+        expect(loadedState().viewer.pageGeometry[0]).toMatchObject({
+          pageNumber: 1, error: "Unable to determine PDF page 1 dimensions.",
+        });
+        expect(loadedState().viewer.pageGeometry[1]).toMatchObject({
+          pageNumber: 2, width: 576, height: 792,
+        });
+        expect(findElements(renderViewer(), element => element.props.className === "viewer-page"))
+          .toHaveLength(2);
+      } finally {
+        log.mockRestore();
+      }
+    });
+
+    it("stops pending geometry publication and further requests after unmount", async () => {
+      loadDocument(6);
+      const finishPages: Array<() => void> = [];
+      const getPage = vi.fn(() => new Promise<ReturnType<typeof pdfPage>>(resolve => {
+        finishPages.push(() => resolve(pdfPage()));
+      }));
+      vi.mocked(useEffect).mockReset();
+      const loading = documentElement().props.onLoadSuccess({ numPages: 6, getPage });
+      const cleanup = vi.mocked(useEffect).mock.lastCall?.[0]();
+      if (typeof cleanup !== "function") throw new Error("Missing PDF load cleanup");
+      cleanup();
+      finishPages.forEach(finish => finish());
+      await loading;
+      expect(getPage).toHaveBeenCalledTimes(2);
+      expect(loadedState().viewer.pageGeometry.filter(Boolean)).toEqual([]);
+    });
   });
 
   it("continues citations to their next region while page browsing retains citation identity", () => {
@@ -2559,6 +2674,47 @@ describe("pending citations", () => {
     expect(loadedState().ux.mode).toBe(ApplicationMode.PendingCitation);
     expect(loadedState().asyncState.status).toBe("idle");
     expect(loadedState().questions[0].citations).toHaveLength(1);
+  });
+
+  it("keeps the live page render window and geometry when reverting a failed add save", () => {
+    const { metadata, questions } = loadedState();
+    const longDocument = { ...doc, pages: 6 };
+    store = createStore();
+    store.set(stateAtom, { type: "loadForm" });
+    store.set(stateAtom, {
+      type: "loadFormSuccess", questionIndex: 0, docs: [longDocument],
+      form: { metadata, questions },
+    });
+    setPdfMetadata(store, longDocument);
+    store.set(stateAtom, {
+      type: "setViewportPages", documentId: 1,
+      activePage: 1, firstVisiblePage: 1, lastVisiblePage: 1,
+    });
+    draft();
+    const draftState = loadedState();
+    store.set(stateAtom, { type: "confirmSelection" });
+    store.set(stateAtom, { type: "asyncLoading" });
+    store.set(stateAtom, {
+      type: "setViewportPages", documentId: 1,
+      activePage: 5, firstVisiblePage: 5, lastVisiblePage: 5,
+    });
+    store.set(stateAtom, {
+      type: "setPdfPageMetadata", documentId: 1, pageCount: 6,
+      pages: [{ pageNumber: 5, width: 700, height: 900, rotation: 0 }],
+    });
+    store.set(stateAtom, { type: "asyncError", error: "failed" });
+    const liveViewer = loadedState().viewer;
+    store.set(stateAtom, { type: "asyncRevert" });
+    expect(loadedState().ux).toEqual(draftState.ux);
+    expect(loadedState().questions).toEqual(draftState.questions);
+    expect(loadedState().asyncState.status).toBe("idle");
+    expect(loadedState().viewer).toMatchObject({
+      activePage: 5, visiblePageRange: { firstPage: 5, lastPage: 5 },
+      sourceReveal: draftState.viewer.sourceReveal,
+    });
+    expect(loadedState().viewer.pageGeometry).toBe(liveViewer.pageGeometry);
+    expect(findElements(renderViewer(), element => element.props.className === "viewer-page")
+      .map(element => element.props.pageNumber)).toEqual([4, 5, 6]);
   });
 
   it.each(["deleteCitation", "selectCitation", "newDrag"] as const)(

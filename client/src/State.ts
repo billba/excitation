@@ -108,9 +108,23 @@ export function useLoadForm(formId: number, questionIndex = 0) {
 // Reverting a review restores the review, not the selection or view.
 function revert(state: LoadedState): State {
   const { prevState, event } = state.asyncState as AsyncErrorState;
-  return event.type === "updateReview"
-    ? { ...prevState as LoadedState, ux: state.ux, viewer: state.viewer }
-    : prevState;
+  if (event.type === "updateReview") {
+    return { ...prevState as LoadedState, ux: state.ux, viewer: state.viewer };
+  }
+  if (prevState.formStatus !== FormStatus.Loaded ||
+    prevState.viewer.documentId !== state.viewer.documentId) return prevState;
+
+  return {
+    ...prevState,
+    viewer: {
+      ...prevState.viewer,
+      pdfPageCount: state.viewer.pdfPageCount,
+      documentError: state.viewer.documentError,
+      pageGeometry: state.viewer.pageGeometry,
+      activePage: state.viewer.activePage,
+      visiblePageRange: state.viewer.visiblePageRange,
+    },
+  };
 }
 
 function initialQuestionState(
@@ -258,7 +272,11 @@ export function appReducer(prevState: State, action: Action): State {
                     console.error("Cannot set PDF page metadata for the active document", action.documentId);
                     break;
                   }
-                  const pageGeometry = new Array<ViewerPageGeometry>(action.pageCount);
+                  const sameDocumentMetadata = state.viewer.documentId === action.documentId &&
+                    state.viewer.pdfPageCount === action.pageCount;
+                  const pageGeometry = sameDocumentMetadata
+                    ? state.viewer.pageGeometry.slice()
+                    : new Array<ViewerPageGeometry>(action.pageCount);
                   for (const page of action.pages) {
                     if (
                       !Number.isInteger(page.pageNumber) ||
@@ -274,6 +292,7 @@ export function appReducer(prevState: State, action: Action): State {
                     action.pageCount !== getDocument(state, action.documentId).pages;
                   const reveal = state.viewer.sourceReveal;
                   const revealCitationPage =
+                    !sameDocumentMetadata &&
                     countMismatch &&
                     reveal?.documentId === action.documentId &&
                     reveal.kind !== "page";
@@ -289,7 +308,7 @@ export function appReducer(prevState: State, action: Action): State {
                     activePage: revealCitationPage
                       ? 1
                       : Math.max(1, Math.min(action.pageCount, requestedPage)),
-                    visiblePageRange: undefined,
+                    visiblePageRange: sameDocumentMetadata ? state.viewer.visiblePageRange : undefined,
                   };
                   break;
                 }

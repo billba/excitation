@@ -51,6 +51,7 @@ type SelectionStart = {
 const dragThreshold = 3;
 // How long a press on a word takes to start a new citation there.
 const holdDelay = 200;
+const pageGeometryConcurrency = 4;
 
 function pageNumberFromTarget(target: EventTarget | null): number | undefined {
   const element = target as Element | null;
@@ -107,6 +108,7 @@ export function Viewer() {
   const lastRevealRevisionRef = useRef<number>();
   const pointerRef = useRef<{ x: number; y: number }>();
   const focusingPassageRef = useRef(false);
+  const pdfLoadRevisionRef = useRef(0);
 
   const pageLayouts = useMemo(() => {
     const layouts = new Map<number, PageLayout>();
@@ -183,7 +185,8 @@ export function Viewer() {
       clampToPage: boolean
     ): Point | undefined => {
       const layout = pageLayouts.get(page);
-      if (!layout || typeof layout.transform === "string") return undefined;
+      if (!layout || !viewerState.pageGeometry[page - 1] ||
+        typeof layout.transform === "string") return undefined;
       const bounds = getPageBounds(page);
       if (!bounds) return undefined;
       return pointOnPage(
@@ -194,12 +197,14 @@ export function Viewer() {
         clampToPage
       );
     },
-    [getPageBounds, pageLayouts]
+    [getPageBounds, pageLayouts, viewerState.pageGeometry]
   );
 
   const handleDocumentLoadSuccess = useCallback(
     async (pdf: PDFDocumentProxy) => {
       if (documentId === undefined) return;
+      const loadRevision = ++pdfLoadRevisionRef.current;
+      const isCurrentLoad = () => pdfLoadRevisionRef.current === loadRevision;
       if (!Number.isInteger(pdf.numPages) || pdf.numPages < 1) {
         dispatch({
           type: "setPdfLoadError",
@@ -209,9 +214,23 @@ export function Viewer() {
         return;
       }
 
-      const pages: ViewerPageGeometry[] = await Promise.all(
-        Array.from({ length: pdf.numPages }, async (_, index) => {
-          const pageNumber = index + 1;
+      dispatch({
+        type: "setPdfPageMetadata",
+        documentId,
+        pageCount: pdf.numPages,
+        pages: [],
+      });
+      const visiblePages = pageNumbersInRenderWindow(
+        visiblePageRange?.firstPage ?? currentPage,
+        visiblePageRange?.lastPage ?? currentPage,
+        pdf.numPages
+      );
+      const visiblePageSet = new Set(visiblePages);
+      const remainingPages = Array.from({ length: pdf.numPages }, (_, index) => index + 1)
+        .filter(page => !visiblePageSet.has(page));
+      const loadPages = async (pageNumbers: number[]) => {
+        let nextPage = 0;
+        const loadPage = async (pageNumber: number): Promise<ViewerPageGeometry> => {
           try {
             const page = await pdf.getPage(pageNumber);
             const viewport = page.getViewport({ scale: 1 });
@@ -231,21 +250,33 @@ export function Viewer() {
               error: `Unable to determine PDF page ${pageNumber} dimensions.`,
             };
           }
-        })
-      );
-      dispatch({
-        type: "setPdfPageMetadata",
-        documentId,
-        pageCount: pdf.numPages,
-        pages,
-      });
+        };
+        await Promise.all(
+          Array.from({ length: Math.min(pageGeometryConcurrency, pageNumbers.length) }, async () => {
+            while (isCurrentLoad() && nextPage < pageNumbers.length) {
+              const pageNumber = pageNumbers[nextPage++];
+              const geometry = await loadPage(pageNumber);
+              if (!isCurrentLoad()) return;
+              dispatch({
+                type: "setPdfPageMetadata",
+                documentId,
+                pageCount: pdf.numPages,
+                pages: [geometry],
+              });
+            }
+          })
+        );
+      };
+      await loadPages(visiblePages);
+      if (isCurrentLoad()) await loadPages(remainingPages);
     },
-    [dispatch, documentId]
+    [dispatch, documentId, currentPage, visiblePageRange]
   );
 
   const handleDocumentLoadError = useCallback(
     (error: Error) => {
       if (documentId === undefined) return;
+      pdfLoadRevisionRef.current += 1;
       dispatch({
         type: "setPdfLoadError",
         documentId,
@@ -354,7 +385,7 @@ export function Viewer() {
       window.removeEventListener("resize", updateViewport);
       if (frame !== undefined) window.cancelAnimationFrame(frame);
     };
-  }, [dispatch, documentId, pageCount]);
+  }, [dispatch, documentId, pageCount, pageLayouts]);
 
   useEffect(() => {
     if (
@@ -371,6 +402,7 @@ export function Viewer() {
       return;
     }
     if (sourceReveal.pageNumber < 1 || sourceReveal.pageNumber > pageCount) return;
+    if (citationId !== undefined && !viewerState.pageGeometry[sourceReveal.pageNumber - 1]) return;
 
     const scrollRoot = viewerRef.current?.parentElement;
     const pageSlot = viewerRef.current?.querySelector?.<HTMLElement>(
@@ -420,11 +452,17 @@ export function Viewer() {
     const origin = sourceReveal.kind === "citation" || sourceReveal.kind === "passage"
       ? sourceReveal.origin
       : undefined;
+    const geometryPassages = sourceReveal.kind === "citation"
+      ? citationPassages
+      : sourceReveal.kind === "initial"
+        ? citationPassages?.filter(passage => passage.pageNumber >= sourceReveal.pageNumber)
+        : undefined;
     const pageNumbers = new Set([
       sourceReveal.pageNumber,
-      ...(citationPassages?.map(passage => passage.pageNumber) ?? []),
+      ...(geometryPassages?.map(passage => passage.pageNumber) ?? []),
       ...(origin?.map(passage => passage.pageNumber) ?? []),
     ]);
+    if (Array.from(pageNumbers).some(page => !viewerState.pageGeometry[page - 1])) return;
     const pagePositions = new Map<number, PageVerticalPosition>();
     for (const pageNumber of pageNumbers) {
       const citedPageSlot = pageNumber === sourceReveal.pageNumber
@@ -433,7 +471,8 @@ export function Viewer() {
             `.viewer-page-slot[data-page-number="${pageNumber}"]`
           );
       const citedLayout = pageLayouts.get(pageNumber);
-      if (citedPageSlot && citedLayout && typeof citedLayout.transform !== "string" && !countMismatch) {
+      if (citedPageSlot && citedLayout && viewerState.pageGeometry[pageNumber - 1] &&
+        typeof citedLayout.transform !== "string" && !countMismatch) {
         pagePositions.set(pageNumber, {
           top: pageNumber === sourceReveal.pageNumber
             ? pageBounds.top
@@ -460,6 +499,7 @@ export function Viewer() {
     pageLayouts,
     sourceReveal,
     state,
+    viewerState.pageGeometry,
   ]);
 
   const citationIdAt = (pageNumber: number, point: Point) => {
@@ -736,6 +776,10 @@ export function Viewer() {
     uxPageNumber,
   ]);
 
+  useEffect(() => () => {
+    pdfLoadRevisionRef.current += 1;
+  }, [documentId]);
+
   if (documentId === undefined || !document) {
     return <div>Select a document to view its PDF</div>;
   }
@@ -849,7 +893,8 @@ export function Viewer() {
                     pageHeight={layout.height}
                     transform={transform}
                     citationInteractionsEnabled={
-                      sourceInteractionsEnabled && transform !== undefined
+                      sourceInteractionsEnabled && transform !== undefined &&
+                      viewerState.pageGeometry[page - 1] !== undefined
                     }
                   />
                 </>
