@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createStore } from "jotai";
 import { useEffect, useRef, useState, type MouseEvent, type ReactElement, isValidElement } from "react";
 import { Viewer } from "./Viewer";
+import { CitationOverlay } from "./CitationOverlay";
 import { Sidebar } from "./Sidebar";
 import { appReducer, stateAtom, useAppState, useAppStateValue, useAsyncStateMachine, useDispatchAppState } from "./State";
 import { ApplicationMode, FormStatus, Review, ResizeHandle, type Action, type Citation, type FormDocument, type State } from "./Types";
@@ -394,6 +395,130 @@ describe("pending citations", () => {
       layer.props.style.opacity === 0.25 &&
       findElement(layer, child => child.props.id === "floater") === undefined
     )).toBe(true);
+  });
+
+  it("previews another passage separately from another citation", () => {
+    const citation: Citation = {
+      citationId: "multi-passages",
+      documentId: 1,
+      excerpt: "multiple passages",
+      review: Review.Unreviewed,
+      bounds: [1, 2, 3].map(pageNumber => ({
+        pageNumber,
+        polygon: [1, 1, 2, 1, 2, 2, 1, 2],
+      })),
+    };
+    const otherCitation: Citation = {
+      ...citation,
+      citationId: "another-citation",
+      bounds: [citation.bounds![0]],
+    };
+    store = createStore();
+    store.set(stateAtom, { type: "loadForm" });
+    store.set(stateAtom, {
+      type: "loadFormSuccess",
+      questionIndex: 0,
+      docs: [{ ...doc, pages: 3 }],
+      form: {
+        metadata: { formId: 1, formName: "test", templateName: "test" },
+        questions: [{ questionId: 1, text: "Question", citations: [citation, otherCitation] }],
+      },
+    });
+    store.set(stateAtom, { type: "selectCitation", citationId: citation.citationId });
+
+    const layer = (pageNumber: number, citationId = citation.citationId) => {
+      updateHooks();
+      const overlay = CitationOverlay({
+        pageNumber,
+        pageWidth: 576,
+        pageHeight: 792,
+        transform: { scaleX: 72, scaleY: 72, sourceWidth: 8, sourceHeight: 11 },
+        citationInteractionsEnabled: true,
+      });
+      const result = findElement(overlay, element => element.props["data-citation-id"] === citationId);
+      if (!result) throw new Error(`Missing citation layer for page ${pageNumber}`);
+      return result;
+    };
+    const outline = (element: ReactElement) => {
+      const result = findElement(element, child =>
+        typeof child.type === "function" && child.type.name === "HighlightSvg");
+      if (!result) throw new Error("Missing citation outline");
+      return result;
+    };
+    const floater = () => {
+      const result = findElement(layer(1), child => child.props.id === "floater");
+      if (!result) throw new Error("Missing citation controls");
+      return result;
+    };
+
+    expect([1, 2, 3].map(page => layer(page).props.style.opacity)).toEqual([1, 1, 1]);
+    expect(layer(1, otherCitation.citationId).props.style.opacity).toBe(0.25);
+    expect([1, 2, 3].map(page => outline(layer(page)).props.dashed)).toEqual([false, true, true]);
+    expect(floater().props.style.opacity).toBe(1);
+
+    store.set(stateAtom, { type: "previewCitation", citationId: citation.citationId, passagePage: 2 });
+    expect([1, 2, 3].map(page => layer(page).props.style.opacity)).toEqual([1, 1, 1]);
+    expect([1, 2, 3].map(page => outline(layer(page)).props.dashed)).toEqual([true, false, true]);
+    expect(floater().props.style.opacity).toBe(0.25);
+    expect(loadedState().ux).toMatchObject({ currentPassagePage: 1 });
+
+    store.set(stateAtom, { type: "previewCitation", citationId: citation.citationId, passagePage: 1 });
+    expect(floater().props.style.opacity).toBe(1);
+    expect([1, 2, 3].map(page => outline(layer(page)).props.dashed)).toEqual([false, true, true]);
+
+    store.set(stateAtom, { type: "previewCitation", citationId: otherCitation.citationId, passagePage: 1 });
+    expect([1, 2, 3].map(page => layer(page).props.style.opacity)).toEqual([0.25, 0.25, 0.25]);
+    expect(layer(1, otherCitation.citationId).props.style.opacity).toBe(1);
+    expect(floater().props.style.opacity).toBe(1);
+
+    store.set(stateAtom, { type: "previewCitation" });
+    expect([1, 2, 3].map(page => layer(page).props.style.opacity)).toEqual([1, 1, 1]);
+    expect(floater().props.style.opacity).toBe(1);
+  });
+
+  it("changes the current passage directly without changing the source reveal", () => {
+    const multiPageCitation: Citation = {
+      citationId: "multi-passages",
+      documentId: 1,
+      excerpt: "multiple passages",
+      review: Review.Unreviewed,
+      bounds: [
+        { pageNumber: 1, polygon: [1, 1, 2, 1, 2, 2, 1, 2] },
+        { pageNumber: 3, polygon: [3, 4, 4, 4, 4, 5, 3, 5] },
+      ],
+    };
+    store = createStore();
+    store.set(stateAtom, { type: "loadForm" });
+    store.set(stateAtom, {
+      type: "loadFormSuccess",
+      questionIndex: 0,
+      docs: [doc],
+      form: {
+        metadata: { formId: 1, formName: "test", templateName: "test" },
+        questions: [{ questionId: 1, text: "Question", citations: [multiPageCitation] }],
+      },
+    });
+    setPdfMetadata(store, doc);
+    store.set(stateAtom, {
+      type: "selectCitation",
+      citationId: multiPageCitation.citationId,
+      pageNumber: 1,
+    });
+    const revealBefore = loadedState().viewer.sourceReveal;
+
+    store.set(stateAtom, {
+      type: "selectCitation",
+      citationId: multiPageCitation.citationId,
+      pageNumber: 3,
+      reveal: false,
+    });
+    expect(loadedState().ux).toMatchObject({
+      mode: ApplicationMode.ViewingCitation,
+      citationId: multiPageCitation.citationId,
+      pageNumber: 3,
+      currentPassagePage: 3,
+    });
+    expect(loadedState().viewer.sourceReveal).toEqual(revealBefore);
   });
 
   it("limits mounted PDF canvases to the visible page range and one-page buffers", () => {

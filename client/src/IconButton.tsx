@@ -11,6 +11,7 @@ interface Props {
   iconClassName?: string;
   onClick: MouseEventHandler<HTMLButtonElement> | undefined;
   onMouseDown?: MouseEventHandler<HTMLButtonElement>;
+  tabIndex?: number;
 }
 
 export const IconButton = ({
@@ -23,6 +24,7 @@ export const IconButton = ({
   iconClassName = "",
   onClick,
   onMouseDown,
+  tabIndex,
 }: Props) => {
   const floating = MaskIcon ? "floating" : "";
 
@@ -32,6 +34,7 @@ export const IconButton = ({
       className={`icon-button ${className}`}
       aria-label={ariaLabel}
       disabled={disabled}
+      tabIndex={tabIndex}
       onMouseDown={onMouseDown}
       onClick={onClick}
     >

@@ -20,9 +20,9 @@
   --color-button-enabled: light-dark(#808080, #b6b6b6);
   --color-button-hover: light-dark(#353535, #e4e4e4);
 
-  --color-approve: #00ac00;
-  --color-reject: #f07070;
-  --color-highlight: #00acdc;
+  --color-approve: #008000;
+  --color-reject: #b91c1c;
+  --color-highlight: #0077a8;
   --color-edit: #ffa500;
   --color-edit-hover: black;
 
@@ -274,6 +274,11 @@ h1 {
   border-radius: var(--rounding-height) 0 0 var(--rounding-height);
   display: grid;
   grid-template-columns: subgrid;
+
+  &:focus-visible {
+    outline: 3px solid var(--color-highlight);
+    outline-offset: -3px;
+  }
 
   &.selected {
     background-color: var(--color-page-active);
@@ -559,6 +564,28 @@ h1 {
     fill: none;
     stroke: var(--citation-color);
     stroke-width: var(--citation-stroke-width);
+  }
+}
+
+.passage-focus-stop {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  min-width: 12px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  pointer-events: none;
+  z-index: 920;
+
+  &:focus {
+    outline: 3px solid var(--color-highlight);
+    outline-offset: 3px;
+  }
+
+  &:focus-visible {
+    border-color: white;
   }
 }
 

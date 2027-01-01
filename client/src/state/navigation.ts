@@ -142,7 +142,7 @@ function navigateCitationPage(state: LoadedState, direction: -1 | 1) {
     return;
   }
   const citation = getCitation(state, state.ux.citationId);
-  const currentPage = activePageFor(state, state.ux.documentId);
+  const currentPage = state.ux.currentPassagePage;
   if (!citation || currentPage === undefined) {
     console.error("Cannot navigate citation pages without citation and viewport context");
     return;
@@ -159,7 +159,10 @@ function navigateCitationPage(state: LoadedState, direction: -1 | 1) {
   const citationId = citation.citationId;
   const documentId = citation.documentId;
   if (isResizeMode(state.ux)) selectCitation(state, citationId);
-  if (hasCitationContext(state.ux)) state.ux.pageNumber = target.pageNumber;
+  if (hasCitationContext(state.ux)) {
+    state.ux.pageNumber = target.pageNumber;
+    state.ux.currentPassagePage = target.pageNumber;
+  }
   requestSourceReveal(
     state,
     documentId,
@@ -173,7 +176,8 @@ export function selectCitation(
   state: LoadedState,
   citationId?: string,
   reviewCitations?: true,
-  pageNumber?: number
+  pageNumber?: number,
+  reveal = true
 ) {
   if (citationId == undefined) {
     if (hasDocumentContext(state.ux)) {
@@ -227,17 +231,20 @@ export function selectCitation(
     pageNumber: target.pageNumber,
     citationId: citation.citationId,
     citationHighlights,
+    currentPassagePage: target.pageNumber,
     largeAnswerPanel: reviewCitations
       ? undefined
       : state.ux.largeAnswerPanel,
   };
-  requestSourceReveal(
-    state,
-    citation.documentId,
-    target.pageNumber,
-    citation.citationId,
-    target.polygons
-  );
+  if (reveal) {
+    requestSourceReveal(
+      state,
+      citation.documentId,
+      target.pageNumber,
+      citation.citationId,
+      target.polygons
+    );
+  }
 }
 
 export function removeCitation(state: LoadedState, citationId: string) {
@@ -297,6 +304,7 @@ function selectQuestion(state: LoadedState, questionIndex: number) {
         pageNumber: citationHighlights[0].pageNumber,
         citationId: nextCitation.citationId,
         citationHighlights,
+        currentPassagePage: citationHighlights[0].pageNumber,
         largeAnswerPanel,
       };
       requestSourceReveal(
@@ -318,8 +326,9 @@ function selectQuestion(state: LoadedState, questionIndex: number) {
 }
 
 export type NavigationAction =
-  | { type: "selectCitation"; citationId?: string; reviewCitation?: true; pageNumber?: number }
-  | { type: "previewCitation"; citationId?: string }
+  | { type: "selectCitation"; citationId?: string; reviewCitation?: true; pageNumber?: number; reveal?: false }
+  | { type: "previewCitation"; citationId?: string; passagePage?: number }
+  | { type: "setCurrentPassage"; citationId: string; pageNumber: number; reveal?: true }
   | { type: "revealPendingCitation" }
   | { type: "gotoQuestion"; questionIndex: number }
   | { type: "prevQuestion" }
@@ -337,7 +346,28 @@ export function handleNavigationAction(
   switch (action.type) {
     case "previewCitation":
       state.viewer.previewCitationId = action.citationId;
+      state.viewer.previewPassagePage = action.passagePage;
       break;
+
+    case "setCurrentPassage": {
+      if (!hasCitationContext(state.ux) || state.ux.citationId !== action.citationId) break;
+      if (!state.ux.citationHighlights.some(highlight => highlight.pageNumber === action.pageNumber)) break;
+      state.ux.currentPassagePage = action.pageNumber;
+      state.ux.pageNumber = action.pageNumber;
+      if (action.reveal) {
+        const target = state.ux.citationHighlights.find(
+          highlight => highlight.pageNumber === action.pageNumber
+        );
+        requestSourceReveal(
+          state,
+          state.ux.documentId,
+          action.pageNumber,
+          action.citationId,
+          target?.polygons
+        );
+      }
+      break;
+    }
 
     case "selectCitation":
       if (
@@ -348,21 +378,34 @@ export function handleNavigationAction(
       }
       // Choosing the selected citation again only reveals it, keeping any resize draft.
       if (hasCitationContext(state.ux) && state.ux.citationId === action.citationId) {
+        const currentPassagePage = state.ux.currentPassagePage;
         const target =
           state.ux.citationHighlights.find(h => h.pageNumber === action.pageNumber) ??
+          (action.pageNumber === undefined
+            ? state.ux.citationHighlights.find(h => h.pageNumber === currentPassagePage)
+            : undefined) ??
           state.ux.citationHighlights[0];
         state.ux.pageNumber = target.pageNumber;
+        state.ux.currentPassagePage = target.pageNumber;
         if (action.reviewCitation) state.ux.largeAnswerPanel = undefined;
-        requestSourceReveal(
-          state,
-          state.ux.documentId,
-          target.pageNumber,
-          state.ux.citationId,
-          target.polygons
-        );
+        if (action.reveal !== false) {
+          requestSourceReveal(
+            state,
+            state.ux.documentId,
+            target.pageNumber,
+            state.ux.citationId,
+            target.polygons
+          );
+        }
         break;
       }
-      selectCitation(state, action.citationId, action.reviewCitation, action.pageNumber);
+      selectCitation(
+        state,
+        action.citationId,
+        action.reviewCitation,
+        action.pageNumber,
+        action.reveal !== false
+      );
       break;
 
     case "revealPendingCitation": {

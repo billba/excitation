@@ -29,6 +29,7 @@ import {
   ApplicationMode,
   type LoadedState,
   type ViewerPageGeometry,
+  Review,
 } from "./Types";
 
 type PageLayout = {
@@ -493,9 +494,12 @@ export function Viewer() {
     return citationAtPoint(candidates, point);
   };
 
-  const setPreview = (citationId?: string) => {
-    if (citationId !== viewerState.previewCitationId) {
-      dispatch({ type: "previewCitation", citationId });
+  const setPreview = (citationId?: string, passagePage?: number) => {
+    if (
+      citationId !== viewerState.previewCitationId ||
+      passagePage !== viewerState.previewPassagePage
+    ) {
+      dispatch({ type: "previewCitation", citationId, passagePage });
     }
   };
 
@@ -506,7 +510,7 @@ export function Viewer() {
     const point = page !== undefined && sourceInteractionsEnabled && !onControl
       ? getPagePoint(page, x, y, false)
       : undefined;
-    setPreview(point && citationIdAt(page!, point));
+    setPreview(point ? citationIdAt(page!, point) : undefined, point ? page : undefined);
   };
 
   // Scrolling moves citations under a resting pointer.
@@ -638,6 +642,7 @@ export function Viewer() {
         type: "selectCitation",
         citationId: start.citationId,
         pageNumber: start.pageNumber,
+        reveal: false,
       });
     } else if (start && mode === ApplicationMode.PendingCitation) {
       dispatch({ type: "discardPendingCitation" });
@@ -731,6 +736,30 @@ export function Viewer() {
       onMouseMove={handleMouseMove}
       onMouseUp={handleMouseUp}
       onMouseLeave={handleMouseLeave}
+      onKeyDown={event => {
+        if (
+          event.altKey ||
+          event.ctrlKey ||
+          event.metaKey ||
+          event.target instanceof HTMLInputElement ||
+          event.target instanceof HTMLTextAreaElement
+        ) return;
+        if (event.key.toLowerCase() === "a" && hasCitationContext(state.ux)) {
+          event.preventDefault();
+          dispatch({
+            type: "reviewCitation",
+            citationId: state.ux.citationId,
+            review: Review.Approved,
+          });
+        } else if (event.key.toLowerCase() === "r" && hasCitationContext(state.ux)) {
+          event.preventDefault();
+          dispatch({
+            type: "reviewCitation",
+            citationId: state.ux.citationId,
+            review: Review.Rejected,
+          });
+        }
+      }}
     >
       {countMismatch && (
         <div className="viewer-status viewer-status-error" role="alert">

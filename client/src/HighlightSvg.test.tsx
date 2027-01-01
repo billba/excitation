@@ -114,4 +114,15 @@ describe("HighlightSvg", () => {
     expect(outline.props.strokeLinecap).toBe("round");
     expect(outline.props.d).toContain("Q ");
   });
+
+  it("renders a dashed outline when a passage is not current", () => {
+    const svg = HighlightSvg({
+      polygons: [rectangle(1, 1, 2, 2)],
+      dashed: true,
+    });
+    const [, outlines] = svg.props.children.props.children;
+    const outline = (outlines as ReactElement[])[0];
+
+    expect(outline.props.strokeDasharray).toBe("5 3");
+  });
 });

@@ -11,6 +11,7 @@ interface HighlightSvgProps {
   scaleX?: number;
   scaleY?: number;
   outlineOnly?: boolean;
+  dashed?: boolean;
 }
 
 export const HighlightSvg = ({
@@ -19,6 +20,7 @@ export const HighlightSvg = ({
   scaleX = defaultScale,
   scaleY = defaultScale,
   outlineOnly = false,
+  dashed = false,
 }: HighlightSvgProps) => {
   const scaledPolygons = polygons
     .filter(isValidCitationPolygon)
@@ -139,6 +141,7 @@ export const HighlightSvg = ({
             pointerEvents="none"
             strokeLinejoin="round"
             strokeLinecap="round"
+            strokeDasharray={dashed ? "5 3" : undefined}
           />
         ))}
       </g>

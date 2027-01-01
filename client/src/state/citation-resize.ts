@@ -169,6 +169,7 @@ export function handleResizeAction(
           pageNumber: state.ux.pageNumber,
           citationId: state.ux.citationId,
           citationHighlights: state.ux.citationHighlights,
+          currentPassagePage: state.ux.currentPassagePage,
           originalBounds: state.ux.originalBounds,
           originalExcerpt: state.ux.originalExcerpt,
           originalCanonicalBounds: state.ux.originalCanonicalBounds,
@@ -243,6 +244,7 @@ export function handleResizeAction(
         pageNumber: state.ux.pageNumber,
         citationId: citation.citationId,
         citationHighlights: citationHighlightsFor(citation),
+        currentPassagePage: state.ux.pageNumber,
       };
       break;
     }

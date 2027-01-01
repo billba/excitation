@@ -221,6 +221,49 @@ const SidebarDocument = ({
                 type: "previewCitation",
                 citationId: hovered ? citationId : undefined,
               })}
+              citationId={citationId}
+              onKeyDown={event => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  dispatch({ type: "selectCitation", citationId, pageNumber: firstPage });
+                  window.requestAnimationFrame(() => {
+                    window.document
+                      .querySelector<HTMLElement>(
+                        `[data-citation-passage-id="${citationId}-${firstPage}"]`
+                      )
+                      ?.focus();
+                  });
+                } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+                  event.preventDefault();
+                  const direction = event.key === "ArrowUp" ? -1 : 1;
+                  const target = pageGroups[key + direction];
+                  if (target) {
+                    dispatch({
+                      type: "selectCitation",
+                      citationId: target.citation.citationId,
+                    });
+                    window.requestAnimationFrame(() => {
+                      window.document
+                        .querySelector<HTMLElement>(
+                          `[data-citation-sidebar-id="${target.citation.citationId}"]`
+                        )
+                        ?.focus();
+                    });
+                  }
+                } else if (
+                  event.key.toLowerCase() === "a" ||
+                  event.key.toLowerCase() === "r"
+                ) {
+                  event.preventDefault();
+                  dispatch({
+                    type: "reviewCitation",
+                    citationId,
+                    review: event.key.toLowerCase() === "a"
+                      ? Review.Approved
+                      : Review.Rejected,
+                  });
+                }
+              }}
             >
               <CitationUX
                 key={citationId}
@@ -345,6 +388,8 @@ const PageGroupHeader = ({
   nextPageGroupSelected,
   onClick,
   onHover,
+  citationId,
+  onKeyDown,
   children,
 }: {
   firstPage: number;
@@ -354,12 +399,18 @@ const PageGroupHeader = ({
   nextPageGroupSelected: boolean;
   onClick?: (event: React.MouseEvent) => void;
   onHover: (hovered: boolean) => void;
+  citationId: string;
+  onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => void;
   children: ReactNode;
 }) => (
   <div
     className={`page-group ${pageGroupSelected ? "selected" : "unselected"}`}
     key={firstPage * maxPageNumber + lastPage}
     onClick={onClick}
+    role="button"
+    tabIndex={0}
+    data-citation-sidebar-id={citationId}
+    onKeyDown={onKeyDown}
     onMouseEnter={() => onHover(true)}
     onMouseLeave={() => onHover(false)}
   >

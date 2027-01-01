@@ -107,6 +107,7 @@ export interface ViewingDocumentModeState extends BaseDocumentModeState {
 export interface BaseCitationModeState extends BaseDocumentModeState {
   citationId: string;
   citationHighlights: CitationHighlight[];
+  currentPassagePage: number;
 }
 
 // Viewing an existing citation
@@ -199,6 +200,7 @@ export interface ViewerState {
   documentId?: number;
   // The citation under the pointer, shown as if it were selected.
   previewCitationId?: string;
+  previewPassagePage?: number;
   pdfPageCount?: number;
   documentError?: string;
   pageGeometry: ViewerPageGeometry[];

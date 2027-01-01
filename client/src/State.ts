@@ -136,6 +136,7 @@ function initialUXState(
     pageNumber: citationHighlights[0]?.pageNumber ?? 1,
     citationId: citation.citationId,
     citationHighlights,
+    currentPassagePage: citationHighlights[0]?.pageNumber ?? 1,
     largeAnswerPanel: answer === undefined ? undefined : true,
   };
 }

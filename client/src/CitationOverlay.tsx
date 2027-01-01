@@ -13,7 +13,7 @@ import {
 import { RevertCircleRegular, RevertCircleFilled } from "./RevertCircle";
 import { useAsyncHelper, useDispatchHandler } from "./Hooks";
 import { IconButton } from "./IconButton";
-import { useAppStateValue } from "./State";
+import { useAppStateValue, useDispatchAppState } from "./State";
 import { LoadedState, Review, ApplicationMode, ResizeHandle } from "./Types";
 import type { CitationTransform } from "./viewerGeometry";
 import { isValidCitationPolygon, validCitationPolygonsForPage } from "./viewerGeometry";
@@ -138,7 +138,7 @@ const Delete = ({
 );
 
 const Prev = ({
-  ariaLabel = "Previous citation page",
+  ariaLabel = "Previous passage",
   onClick,
   disabled,
 }: CitationActionProps) => (
@@ -147,6 +147,7 @@ const Prev = ({
     className="citation-icon-button prev"
     iconClassName="prev"
     disabled={disabled}
+    tabIndex={-1}
     onClick={onClick}
     DefaultIcon={MoreCircleRegular}
     HoverIcon={MoreCircleFilled}
@@ -155,7 +156,7 @@ const Prev = ({
 );
 
 const Next = ({
-  ariaLabel = "Next citation page",
+  ariaLabel = "Next passage",
   onClick,
   disabled,
 }: CitationActionProps) => (
@@ -164,6 +165,7 @@ const Next = ({
     className="citation-icon-button next"
     iconClassName="next"
     disabled={disabled}
+    tabIndex={-1}
     onClick={onClick}
     DefaultIcon={MoreCircleRegular}
     HoverIcon={MoreCircleFilled}
@@ -221,6 +223,7 @@ export const CitationOverlay = ({
   citationInteractionsEnabled,
 }: CitationOverlayProps) => {
   const { dispatchUnlessAsyncing } = useDispatchHandler();
+  const dispatch = useDispatchAppState();
   const { isAsyncing } = useAsyncHelper();
   const state = useAppStateValue() as LoadedState;
   const { ux, viewer } = state;
@@ -241,6 +244,7 @@ export const CitationOverlay = ({
   const isPending = ux.mode === ApplicationMode.PendingCitation;
   const isResizing = isResizeMode(ux);
   const selectedCitationId = hasCitationContext(ux) ? ux.citationId : undefined;
+  const currentPassagePage = hasCitationContext(ux) ? ux.currentPassagePage : undefined;
   const citation = selectedCitationId ? getCitation(state, selectedCitationId) : undefined;
   if (selectedCitationId && !citation) {
     throw new Error(`Selected citation ${selectedCitationId} not found`);
@@ -249,11 +253,17 @@ export const CitationOverlay = ({
   // While the pointer is over another citation, show what clicking it would look like.
   const previewId = !isAsyncing && !isSelecting &&
     ux.mode !== ApplicationMode.ResizingCitation &&
-    viewer.previewCitationId !== selectedCitationId &&
+    (
+      viewer.previewCitationId !== selectedCitationId ||
+      viewer.previewPassagePage !== undefined
+    ) &&
     state.questions[ux.questionIndex].citations.some(candidate =>
       candidate.citationId === viewer.previewCitationId &&
       candidate.documentId === documentId)
     ? viewer.previewCitationId
+    : undefined;
+  const previewPassagePage = previewId !== undefined
+    ? viewer.previewPassagePage
     : undefined;
   // Clicking would discard an unapproved resize, restoring the saved bounds.
   const discardsResize = previewId !== undefined && isResizing;
@@ -310,9 +320,16 @@ export const CitationOverlay = ({
       {layers.map(({ citationId: layerCitationId, review, polygons, isSelected }) => {
         const selectedCitationLayer =
           isSelected && layerCitationId === selectedCitationId;
-        const emphasized = previewId === undefined
-          ? isSelected
-          : layerCitationId === previewId;
+        const previewLayer = previewId !== undefined &&
+          layerCitationId === previewId &&
+          (previewPassagePage === undefined || previewPassagePage === pageNumber);
+        const emphasized = previewId !== undefined && previewId !== selectedCitationId
+          ? previewLayer
+          : isSelected || previewLayer;
+        const previewingOtherPassage = selectedCitationLayer &&
+          previewId === selectedCitationId &&
+          previewPassagePage !== undefined &&
+          previewPassagePage !== currentPassagePage;
         const draftLayer = layerCitationId === "pending";
         const layerStart = polygons[0];
         const layerWidth = (layerStart[4] - layerStart[0]) * transform.scaleX;
@@ -322,7 +339,10 @@ export const CitationOverlay = ({
           width: layerWidth,
         };
         const showControls = isSelected &&
-          (draftLayer || selectedCitationLayer);
+          (draftLayer || (
+            pageNumber === currentPassagePage &&
+            selectedCitationLayer
+          ));
 
         return (
           <div
@@ -361,13 +381,55 @@ export const CitationOverlay = ({
                 ? "highlight-svg resize-proposed-svg"
                 : "highlight-svg"}
               outlineOnly={!isSelected}
+              dashed={selectedCitationLayer &&
+                (
+                  (pageNumber !== currentPassagePage && !previewLayer) ||
+                  (
+                    previewId === selectedCitationId &&
+                    previewPassagePage !== undefined &&
+                    previewPassagePage !== currentPassagePage &&
+                    pageNumber === currentPassagePage
+                  )
+                )}
             />
+            {selectedCitationLayer && (
+              <button
+                type="button"
+                className="passage-focus-stop"
+                data-citation-passage-id={`${layerCitationId}-${pageNumber}`}
+                aria-label={
+                  citation
+                    ? `Citation passage ${pageNumber} of ${citation.excerpt || "citation"}`
+                    : `Citation passage ${pageNumber}`
+                }
+                style={{
+                  left: (polygons[0]?.[0] ?? 0) * transform.scaleX,
+                  top: (polygons[0]?.[1] ?? 0) * transform.scaleY,
+                }}
+                onFocus={() => dispatch({
+                  type: "setCurrentPassage",
+                  citationId: layerCitationId,
+                  pageNumber,
+                  reveal: true,
+                })}
+                onKeyDown={event => {
+                  if (event.key === "Escape") {
+                    event.preventDefault();
+                    window.document
+                      .querySelector<HTMLElement>(
+                        `[data-citation-sidebar-id="${layerCitationId}"]`
+                      )
+                      ?.focus();
+                  }
+                }}
+              />
+            )}
             {showControls && !isSelecting && !isResizing && (
               <div
                 id="floater"
                 className={review === Review.Unreviewed ? "review" : "reviewed"}
                 onMouseDown={event => event.stopPropagation()}
-                style={floaterStyle}
+                style={{ ...floaterStyle, opacity: previewingOtherPassage ? 0.25 : 1 }}
               >
                 <div />
                 {citationPrev
