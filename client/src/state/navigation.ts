@@ -236,14 +236,24 @@ function clearCitationSelection(state: LoadedState) {
   }
 }
 
+interface CitationSelectionOptions {
+  reviewCitation?: true;
+  pageNumber?: number;
+  reveal?: boolean;
+  focusPassage?: boolean;
+  navigation?: boolean;
+}
+
 export function selectCitation(
   state: LoadedState,
   citationId?: string,
-  reviewCitations?: true,
-  pageNumber?: number,
-  reveal = true,
-  focusPassage = false,
-  navigation = false
+  {
+    reviewCitation,
+    pageNumber,
+    reveal = true,
+    focusPassage = false,
+    navigation = false,
+  }: CitationSelectionOptions = {}
 ) {
   if (citationId == undefined) {
     clearCitationSelection(state);
@@ -282,7 +292,7 @@ export function selectCitation(
   state.ux = viewingCitationState(
     {
       questionIndex: state.ux.questionIndex,
-      largeAnswerPanel: reviewCitations ? undefined : state.ux.largeAnswerPanel,
+      largeAnswerPanel: reviewCitation ? undefined : state.ux.largeAnswerPanel,
     },
     citation,
     target.pageNumber
@@ -306,7 +316,7 @@ export function selectCitation(
 
 /** Selects without scrolling, since editing a citation is not navigation. */
 export function reselectCitation(state: LoadedState, citationId: string) {
-  selectCitation(state, citationId, undefined, undefined, false);
+  selectCitation(state, citationId, { reveal: false });
 }
 
 export function removeCitation(state: LoadedState, citationId: string) {
@@ -493,15 +503,13 @@ export function handleNavigationAction(
         }
         break;
       }
-      selectCitation(
-        state,
-        action.citationId,
-        action.reviewCitation,
-        action.pageNumber,
-        action.reveal !== false,
-        action.focusPassage,
-        true
-      );
+      selectCitation(state, action.citationId, {
+        reviewCitation: action.reviewCitation,
+        pageNumber: action.pageNumber,
+        reveal: action.reveal !== false,
+        focusPassage: action.focusPassage,
+        navigation: true,
+      });
       break;
 
     case "revealPendingCitation": {
