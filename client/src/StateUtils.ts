@@ -21,7 +21,6 @@ export function canResizeCitation(citation?: Citation): boolean {
   const bounds = citation?.bounds;
   return citation?.review === Review.Unreviewed && !!bounds?.length &&
     bounds.every(bound => Number.isInteger(bound.pageNumber) && bound.pageNumber > 0 &&
-      bound.pageNumber === bounds[0].pageNumber &&
       bound.polygon.length === 8 && bound.polygon.every(Number.isFinite) &&
       bound.polygon[4] > bound.polygon[0] && bound.polygon[5] > bound.polygon[1]);
 }

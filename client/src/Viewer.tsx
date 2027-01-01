@@ -565,7 +565,7 @@ export function Viewer() {
     const citationId = citationIdAt(page, point);
     // Over a citation, wait for mouseup or movement to tell a click from a drag.
     if (citationId !== undefined &&
-      !(isResizeMode(state.ux) && state.ux.citationId === citationId)) {
+      !(isResizeMode(state.ux) && state.ux.citationId === citationId && page === uxPageNumber)) {
       selectionStartRef.current = { pageNumber: page, point, client, citationId };
       return;
     }

@@ -256,6 +256,7 @@ export function appReducer(prevState: State, action: Action): State {
               switch (action.type) {
                 case "previewCitation":
                 case "selectCitation":
+                case "setCurrentPassage":
                 case "revealPendingCitation":
                 case "prevQuestion":
                 case "nextQuestion":

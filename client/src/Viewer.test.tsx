@@ -945,13 +945,11 @@ describe("pending citations", () => {
         },
       );
 
-      it.each([Review.Approved, Review.Rejected, "multi-page", "invalid"] as const)(
+      it.each([Review.Approved, Review.Rejected, "invalid"] as const)(
         "rejects ineligible entry for %s", eligibility => {
           const citation = { ...original };
           if (typeof eligibility === "number") citation.review = eligibility;
-          else citation.bounds = eligibility === "multi-page"
-            ? [...originalBounds, { ...originalBounds[0], pageNumber: 3 }]
-            : [{ pageNumber: 1, polygon: [NaN] }];
+          else citation.bounds = [{ pageNumber: 1, polygon: [NaN] }];
           load(citation);
           const before = loaded();
           send({ type: "selectResizeHandle", handle: ResizeHandle.Start });
@@ -992,14 +990,255 @@ describe("pending citations", () => {
           const citation = { ...original };
           if (typeof eligibility === "number") citation.review = eligibility;
           else citation.bounds = [1, 2, 3].map(pageNumber => ({ ...originalBounds[0], pageNumber }));
-          load(citation);
+          load(citation, { ...fixture, pages: eligibility === "multi-page" ? 3 : fixture.pages });
           for (const pageNumber of eligibility === "multi-page" ? [1, 2, 3] : [1]) {
-            send({ type: "goto", pageNumber });
-            expect(!!findElement(overlay(), element => element.props.id === "start-resize")).toBe(eligibility === Review.Unreviewed);
-            expect(!!findElement(overlay(), element => element.props.id === "end-resize")).toBe(eligibility === Review.Unreviewed);
+            send({ type: "setCurrentPassage", citationId: "saved", pageNumber });
+            vi.mocked(useAppStateValue).mockReturnValue(loaded());
+            vi.mocked(useDispatchAppState).mockReturnValue(send);
+            const pageOverlay = CitationOverlay({
+              pageNumber, pageWidth: 576, pageHeight: 792,
+              transform: { scaleX: 72, scaleY: 72, sourceWidth: 8, sourceHeight: 11 },
+              citationInteractionsEnabled: true,
+            });
+            expect(!!findElement(pageOverlay, element => element.props.id === "start-resize"))
+              .toBe(eligibility === Review.Unreviewed || (eligibility === "multi-page" && pageNumber === 1));
+            expect(!!findElement(pageOverlay, element => element.props.id === "end-resize"))
+              .toBe(eligibility === Review.Unreviewed || (eligibility === "multi-page" && pageNumber === 3));
           }
         },
       );
+
+      it.each([
+        { page: 1, handle: ResizeHandle.Start, pointer: [3.4, 2.25], excerpt: "Delta Bravo Charlie Bravo Charlie Delta" },
+        { page: 3, handle: ResizeHandle.End, pointer: [1.4, 1.25], excerpt: "Bravo Charlie Delta Bravo Charlie Bravo" },
+      ])("clamps the outer endpoint on page $page and preserves the other passages", ({ page, handle, pointer, excerpt }) => {
+        const document = structuredClone(fixture);
+        const source = document.di.analyzeResult.pages[0];
+        document.di.analyzeResult.pages = [1, 2, 3].map(pageNumber => ({ ...structuredClone(source), pageNumber }));
+        document.pages = 3;
+        const multiBounds = [
+          ...originalBounds,
+          { pageNumber: 2, polygon: rect(2, 1, 3.8, 1.5) },
+          ...originalBounds.map(bound => ({ ...bound, pageNumber: 3 })),
+        ];
+        load({ ...original, bounds: multiBounds }, document);
+        send({ type: "selectCitation", citationId: "saved", pageNumber: page });
+        send({ type: "selectResizeHandle", handle });
+        move(pointer[0], pointer[1]);
+        expect(loaded().ux).toMatchObject({ selectedExcerpt: excerpt });
+        send({ type: "stopResizeDrag" });
+        const draft = loaded().ux;
+        if (draft.mode !== ApplicationMode.ResizePending) throw new Error("Missing resize draft");
+        expect(draft.currentBounds.filter(bound => bound.pageNumber !== page))
+          .toEqual(multiBounds.filter(bound => bound.pageNumber !== page));
+        expect(loaded().viewer.sourceReveal).toMatchObject({ pageNumber: page, controlsOnly: true });
+        send({ type: "completeResize" });
+        expect(loaded().asyncState).toMatchObject({
+          status: "pending", event: { type: "updateBounds", bounds: draft.currentBounds, excerpt, review: Review.Approved },
+        });
+        finishSave();
+        expect(loaded().questions[0].citations[0]).toMatchObject({ bounds: draft.currentBounds, excerpt });
+      });
+
+      it("extends both outer passages across saved resizes without adding uncited pages", () => {
+        const document = structuredClone(fixture);
+        const source = document.di.analyzeResult.pages[0];
+        document.di.analyzeResult.pages = [1, 2, 3].map(pageNumber => ({ ...structuredClone(source), pageNumber }));
+        document.pages = 3;
+        const multiBounds = [...originalBounds, ...originalBounds.map(bound => ({ ...bound, pageNumber: 3 }))];
+        load({ ...original, bounds: multiBounds }, document);
+        send({ type: "selectResizeHandle", handle: ResizeHandle.Start });
+        move(1.4, 1.25);
+        expect(loaded().ux).toMatchObject({ selectedExcerpt: "Alpha Bravo Charlie Delta Bravo Charlie Delta" });
+        send({ type: "stopResizeDrag" });
+        send({ type: "completeResize" });
+        finishSave();
+        unapprove();
+        send({ type: "selectCitation", citationId: "saved", pageNumber: 3 });
+        send({ type: "selectResizeHandle", handle: ResizeHandle.End });
+        move(3.4, 2.25);
+        expect(loaded().ux).toMatchObject({ selectedExcerpt: "Alpha Bravo Charlie Delta Bravo Charlie Delta Echo Foxtrot" });
+        send({ type: "stopResizeDrag" });
+        send({ type: "completeResize" });
+        finishSave();
+        expect(loaded().questions[0].citations[0].bounds?.map(bound => bound.pageNumber))
+          .toEqual([1, 1, 3, 3]);
+        unapprove();
+        send({ type: "revertSavedResize" });
+        expect(loaded().asyncState).toMatchObject({
+          status: "pending", event: { bounds: multiBounds, excerpt: original.excerpt, review: Review.Unreviewed },
+        });
+      });
+
+      it.each(["setCurrentPassage", "selectCitation", "goto"] as const)(
+        "keeps a resize draft when navigating to another passage with %s", action => {
+        const document = structuredClone(fixture);
+        document.di.analyzeResult.pages.push({ ...structuredClone(document.di.analyzeResult.pages[0]), pageNumber: 2 });
+        const multiBounds = [...originalBounds, ...originalBounds.map(bound => ({ ...bound, pageNumber: 2 }))];
+        load({ ...original, bounds: multiBounds }, document);
+        send({ type: "selectResizeHandle", handle: ResizeHandle.Start });
+        move(3.4, 1.25);
+        send({ type: "stopResizeDrag" });
+        const draft = loaded().ux;
+        if (draft.mode !== ApplicationMode.ResizePending) throw new Error("Missing resize draft");
+        if (action === "goto") send({ type: action, pageNumber: 2 });
+        else send({ type: action, citationId: "saved", pageNumber: 2 });
+        expect(loaded().ux).toMatchObject({
+          mode: ApplicationMode.ResizePending, pageNumber: 2, currentPassagePage: 2,
+          currentBounds: draft.currentBounds, selectedExcerpt: draft.selectedExcerpt,
+        });
+        expect(loaded().questions[0].citations[0].bounds).toEqual(multiBounds);
+      });
+
+      it.each([1, 3])("resizes both ends in one draft starting on page %s", firstPage => {
+        const document = structuredClone(fixture);
+        const source = document.di.analyzeResult.pages[0];
+        document.di.analyzeResult.pages = [1, 2, 3].map(pageNumber => ({ ...structuredClone(source), pageNumber }));
+        document.pages = 3;
+        const multiBounds = [...originalBounds, ...originalBounds.map(bound => ({ ...bound, pageNumber: 3 }))];
+        load({ ...original, bounds: multiBounds }, document);
+        send({ type: "selectCitation", citationId: "saved", pageNumber: firstPage });
+        send({ type: "selectResizeHandle", handle: firstPage === 1 ? ResizeHandle.Start : ResizeHandle.End });
+        move(firstPage === 1 ? 1.4 : 3.4, firstPage === 1 ? 1.25 : 2.25);
+        send({ type: "stopResizeDrag" });
+        expect(loaded().asyncState.status).toBe("idle");
+        send({ type: "previewCitation", citationId: "saved", passagePage: firstPage === 1 ? 3 : 1 });
+        vi.mocked(useAppStateValue).mockReturnValue(loaded());
+        vi.mocked(useDispatchAppState).mockReturnValue(send);
+        const pageOverlay = CitationOverlay({
+          pageNumber: firstPage, pageWidth: 576, pageHeight: 792,
+          transform: { scaleX: 72, scaleY: 72, sourceWidth: 8, sourceHeight: 11 },
+          citationInteractionsEnabled: true,
+        });
+        const selectedLayer = findElement(pageOverlay, element => element.props["data-citation-id"] === "saved");
+        expect(selectedLayer?.props.className).toContain("resize-draft");
+        send({ type: "previewCitation" });
+        const control = findElement(pageOverlay, element =>
+          typeof element.type === "function" && element.type.name === (firstPage === 1 ? "Next" : "Prev"));
+        if (!control) throw new Error("Missing passage navigation");
+        renderComponent(control).props.onClick({ stopPropagation: vi.fn() });
+        expect(loaded().ux).toMatchObject({
+          mode: ApplicationMode.ResizePending, pageNumber: firstPage === 1 ? 3 : 1,
+        });
+        send({ type: "selectResizeHandle", handle: firstPage === 1 ? ResizeHandle.End : ResizeHandle.Start });
+        move(firstPage === 1 ? 3.4 : 1.4, firstPage === 1 ? 2.25 : 1.25);
+        send({ type: "stopResizeDrag" });
+        const draft = loaded().ux;
+        if (draft.mode !== ApplicationMode.ResizePending) throw new Error("Missing resize draft");
+        expect(draft.selectedExcerpt).toBe("Alpha Bravo Charlie Delta Bravo Charlie Delta Echo Foxtrot");
+        expect(loaded().questions[0].citations[0].bounds).toEqual(multiBounds);
+        send({ type: "completeResize" });
+        expect(loaded().asyncState).toMatchObject({
+          status: "pending", event: { type: "updateBounds", bounds: draft.currentBounds, excerpt: draft.selectedExcerpt, review: Review.Approved },
+        });
+        send({ type: "asyncLoading" });
+        send({ type: "asyncError", error: "Save failed" });
+        expect(loaded().ux).toEqual(draft);
+        send({ type: "asyncRetry" });
+        finishSave();
+        expect(loaded().questions[0].citations[0]).toMatchObject({
+          bounds: draft.currentBounds, excerpt: draft.selectedExcerpt, review: Review.Approved,
+        });
+      });
+
+      it("discards the whole draft after both endpoints are restored", () => {
+        const document = structuredClone(fixture);
+        document.di.analyzeResult.pages.push({ ...structuredClone(document.di.analyzeResult.pages[0]), pageNumber: 2 });
+        const nonCanonical = [
+          { pageNumber: 1, polygon: rect(1.9, 0.9, 3.9, 1.6) },
+          originalBounds[1],
+        ];
+        const multiBounds = [...nonCanonical, ...nonCanonical.map(bound => ({ ...bound, pageNumber: 2 }))];
+        load({ ...original, bounds: multiBounds }, document);
+        send({ type: "selectResizeHandle", handle: ResizeHandle.Start });
+        move(1.4, 1.25);
+        send({ type: "stopResizeDrag" });
+        send({ type: "nextCitationPage" });
+        send({ type: "selectResizeHandle", handle: ResizeHandle.End });
+        move(3.4, 2.25);
+        send({ type: "stopResizeDrag" });
+        send({ type: "selectResizeHandle", handle: ResizeHandle.End });
+        move(1.4, 2.25);
+        send({ type: "stopResizeDrag" });
+        expect(loaded().ux.mode).toBe(ApplicationMode.ResizePending);
+        send({ type: "prevCitationPage" });
+        send({ type: "selectResizeHandle", handle: ResizeHandle.Start });
+        move(2.4, 1.25);
+        send({ type: "stopResizeDrag" });
+        expect(loaded().ux.mode).toBe(ApplicationMode.ViewingCitation);
+        expect(loaded().questions[0].citations[0].bounds).toEqual(multiBounds);
+        expect(loaded().asyncState.status).toBe("idle");
+      });
+
+      it("keeps a draft while browsing an uncited page and can revert both edits", () => {
+        const document = structuredClone(fixture);
+        const source = document.di.analyzeResult.pages[0];
+        document.di.analyzeResult.pages = [1, 2, 3].map(pageNumber => ({ ...structuredClone(source), pageNumber }));
+        document.pages = 3;
+        const multiBounds = [...originalBounds, ...originalBounds.map(bound => ({ ...bound, pageNumber: 3 }))];
+        load({ ...original, bounds: multiBounds }, document);
+        send({ type: "selectResizeHandle", handle: ResizeHandle.Start });
+        move(1.4, 1.25);
+        send({ type: "stopResizeDrag" });
+        send({ type: "nextPage" });
+        expect(loaded().viewer.activePage).toBe(2);
+        expect(loaded().ux).toMatchObject({ mode: ApplicationMode.ResizePending, currentPassagePage: 1 });
+        send({ type: "nextPage" });
+        expect(loaded().ux).toMatchObject({ mode: ApplicationMode.ResizePending, pageNumber: 3 });
+        send({ type: "selectResizeHandle", handle: ResizeHandle.End });
+        move(3.4, 2.25);
+        send({ type: "stopResizeDrag" });
+        vi.mocked(useAppStateValue).mockReturnValue(loaded());
+        vi.mocked(useDispatchAppState).mockReturnValue(send);
+        const pageOverlay = CitationOverlay({
+          pageNumber: 3, pageWidth: 576, pageHeight: 792,
+          transform: { scaleX: 72, scaleY: 72, sourceWidth: 8, sourceHeight: 11 },
+          citationInteractionsEnabled: true,
+        });
+        const revert = findElement(pageOverlay, element =>
+          typeof element.type === "function" && element.type.name === "RevertResize");
+        if (!revert) throw new Error("Missing revert control");
+        renderComponent(revert).props.onClick({ stopPropagation: vi.fn() });
+        expect(loaded().ux.mode).toBe(ApplicationMode.ViewingCitation);
+        expect(loaded().questions[0].citations[0].bounds).toEqual(multiBounds);
+        expect(loaded().asyncState.status).toBe("idle");
+      });
+
+      it("approves a two-ended draft from an interior passage without changing that passage", () => {
+        const document = structuredClone(fixture);
+        const source = document.di.analyzeResult.pages[0];
+        document.di.analyzeResult.pages = [1, 2, 3].map(pageNumber => ({ ...structuredClone(source), pageNumber }));
+        document.pages = 3;
+        const middle = { pageNumber: 2, polygon: rect(2, 1, 3.8, 1.5) };
+        const multiBounds = [...originalBounds, middle, ...originalBounds.map(bound => ({ ...bound, pageNumber: 3 }))];
+        load({ ...original, bounds: multiBounds }, document);
+        send({ type: "selectResizeHandle", handle: ResizeHandle.Start });
+        move(1.4, 1.25);
+        send({ type: "stopResizeDrag" });
+        send({ type: "nextCitationPage" });
+        send({ type: "nextCitationPage" });
+        send({ type: "selectResizeHandle", handle: ResizeHandle.End });
+        move(3.4, 2.25);
+        send({ type: "stopResizeDrag" });
+        send({ type: "prevCitationPage" });
+        const draft = loaded().ux;
+        if (draft.mode !== ApplicationMode.ResizePending) throw new Error("Missing resize draft");
+        expect(draft.currentBounds.filter(bound => bound.pageNumber === 2)).toEqual([middle]);
+        const state = loaded();
+        const invalid = {
+          ...state,
+          ux: {
+            ...draft,
+            currentBounds: draft.currentBounds.map(bound =>
+              bound.pageNumber === 2 ? { ...bound, polygon: rect(1, 1, 3.8, 1.5) } : bound),
+          },
+        };
+        const result = appReducer(invalid, { type: "completeResize" });
+        if (result.formStatus !== FormStatus.Loaded) throw new Error("Form not loaded");
+        expect(result.asyncState.status).toBe("idle");
+        send({ type: "completeResize" });
+        expect(loaded().asyncState).toMatchObject({ status: "pending", event: { bounds: draft.currentBounds } });
+      });
 
       it("wires handle propagation, mode-specific controls, and outside release cleanup", () => {
         const listeners = new Map<string, () => void>();
@@ -1202,7 +1441,7 @@ describe("pending citations", () => {
         expect(loaded().questions[0].citations[0]).toEqual(originalWithBaseline);
       });
 
-      it("reverts a pending resize to the session baseline after an earlier saved resize", () => {
+      it("discards a pending resize while preserving an earlier saved resize", () => {
         pending();
         send({ type: "completeResize" });
         finishSave();
@@ -1212,26 +1451,14 @@ describe("pending citations", () => {
         move(1.4, 1.25);
         send({ type: "stopResizeDrag" });
         expect(loaded().ux.mode).toBe(ApplicationMode.ResizePending);
-        const draft = loaded().ux;
         const preview = findElement(overlay(), element => element.props.className === "highlight-svg resize-original-svg");
         expect(preview?.props.polygons).toEqual(originalBounds.map(bound => bound.polygon));
         const revert = findElement(overlay(), element =>
           typeof element.type === "function" && element.type.name === "RevertResize");
         if (!revert) throw new Error("Missing revert control");
         renderComponent(revert).props.onClick({ stopPropagation: vi.fn() });
-        expect(loaded().asyncState).toMatchObject({
-          status: "pending",
-          event: { type: "updateBounds", bounds: originalBounds, excerpt: original.excerpt, review: Review.Unreviewed },
-        });
+        expect(loaded().asyncState.status).toBe("idle");
         expect(loaded().questions[0].citations[0]).toEqual(saved);
-        send({ type: "asyncLoading" });
-        send({ type: "asyncError", error: "Network failure" });
-        send({ type: "errorUpdateBounds", citationId: "saved", questionIndex: 0 });
-        expect(loaded().ux).toEqual(draft);
-        expect(loaded().questions[0].citations[0]).toEqual(saved);
-        send({ type: "asyncRetry" });
-        finishSave();
-        expect(loaded().questions[0].citations[0]).toEqual(originalWithBaseline);
         expect(loaded().ux.mode).toBe(ApplicationMode.ViewingCitation);
       });
 
@@ -1429,7 +1656,7 @@ describe("pending citations", () => {
     });
   });
 
-  it.each(["delete", "approve"] as const)("offers accept or delete for a user-added resize: %s", choice => {
+  it.each(["revert", "approve"] as const)("offers accept or revert for a user-added resize: %s", choice => {
     draft();
     store.set(stateAtom, { type: "confirmSelection" });
     store.set(stateAtom, { type: "asyncLoading" });
@@ -1448,7 +1675,6 @@ describe("pending citations", () => {
     store.set(stateAtom, { type: "updateResizeDrag", currentPointerPosition: { x: 1.8, y: 1.8 } });
     store.set(stateAtom, { type: "stopResizeDrag" });
     expect(loadedState().ux.mode).toBe(ApplicationMode.ResizePending);
-    const draftState = loadedState().ux;
     const renderOverlay = () => {
       const element = findElement(renderViewer(), element =>
         typeof element.type === "function" && element.type.name === "CitationOverlay");
@@ -1456,31 +1682,14 @@ describe("pending citations", () => {
       return renderCitationOverlay(element);
     };
     const overlay = renderOverlay();
-    expect(findElement(overlay, element =>
-      typeof element.type === "function" && element.type.name === "RevertResize")).toBeUndefined();
     const control = findElement(overlay, element =>
-      typeof element.type === "function" && element.type.name === (choice === "delete" ? "Delete" : "ApproveResize"));
+      typeof element.type === "function" && element.type.name === (choice === "revert" ? "RevertResize" : "ApproveResize"));
     if (!control) throw new Error("Missing resize control");
     renderComponent(control).props.onClick({ stopPropagation: vi.fn() });
-    if (choice === "delete") {
-      expect(loadedState().asyncState).toMatchObject({
-        status: "pending",
-        event: { type: "deleteCitation", citationId: added.citationId, creator: "client" },
-      });
-      store.set(stateAtom, { type: "asyncLoading" });
-      store.set(stateAtom, { type: "asyncError", error: "Delete failed" });
-      store.set(stateAtom, { type: "errorDeleteCitation", citationId: added.citationId });
-      expect(loadedState().ux).toEqual(draftState);
-      expect(loadedState().questions[0].citations).toHaveLength(2);
-      store.set(stateAtom, { type: "asyncRevert" });
-      expect(loadedState().ux).toEqual(draftState);
-      store.set(stateAtom, { type: "deleteCitation" });
-      store.set(stateAtom, { type: "asyncLoading" });
-      store.set(stateAtom, { type: "asyncError", error: "Retryable" });
-      store.set(stateAtom, { type: "asyncRetry" });
-      store.set(stateAtom, { type: "asyncLoading" });
-      store.set(stateAtom, { type: "asyncSuccess" });
-      expect(loadedState().questions[0].citations.map(citation => citation.citationId)).toEqual(["other"]);
+    if (choice === "revert") {
+      expect(loadedState().asyncState.status).toBe("idle");
+      expect(loadedState().ux.mode).toBe(ApplicationMode.ViewingCitation);
+      expect(loadedState().questions[0].citations[1]).toEqual({ ...added, review: Review.Unreviewed });
     } else {
       store.set(stateAtom, { type: "asyncLoading" });
       store.set(stateAtom, { type: "asyncSuccess" });

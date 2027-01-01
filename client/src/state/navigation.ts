@@ -116,13 +116,19 @@ function goto(state: LoadedState, pageNumber?: number, documentId?: number) {
   const keepResizeDraft =
     !changingDocument &&
     isResizeMode(state.ux) &&
-    newPageNumber === state.ux.pageNumber;
+    (newPageNumber === state.ux.pageNumber ||
+      (state.ux.mode === ApplicationMode.ResizePending &&
+        state.ux.citationHighlights.length > 1));
   if (!changingDocument && isResizeMode(state.ux) && !keepResizeDraft) {
     selectCitation(state, state.ux.citationId);
   }
 
   if (!changingDocument && hasCitationContext(state.ux)) {
-    state.ux.pageNumber = newPageNumber;
+    const isCitedPage = state.ux.citationHighlights.some(highlight => highlight.pageNumber === newPageNumber);
+    if (!keepResizeDraft || isCitedPage) state.ux.pageNumber = newPageNumber;
+    if (keepResizeDraft && isCitedPage) {
+      state.ux.currentPassagePage = newPageNumber;
+    }
   } else {
     state.ux = {
       mode: ApplicationMode.ViewingDocument,
@@ -158,7 +164,10 @@ function navigateCitationPage(state: LoadedState, direction: -1 | 1) {
 
   const citationId = citation.citationId;
   const documentId = citation.documentId;
-  if (isResizeMode(state.ux)) selectCitation(state, citationId);
+  if (state.ux.mode === ApplicationMode.ResizingCitation) {
+    console.warn("Cannot navigate passages during a resize drag");
+    return;
+  }
   if (hasCitationContext(state.ux)) {
     state.ux.pageNumber = target.pageNumber;
     state.ux.currentPassagePage = target.pageNumber;
@@ -352,6 +361,10 @@ export function handleNavigationAction(
     case "setCurrentPassage": {
       if (!hasCitationContext(state.ux) || state.ux.citationId !== action.citationId) break;
       if (!state.ux.citationHighlights.some(highlight => highlight.pageNumber === action.pageNumber)) break;
+      if (state.ux.mode === ApplicationMode.ResizingCitation && state.ux.pageNumber !== action.pageNumber) {
+        console.warn("Cannot navigate passages during a resize drag");
+        break;
+      }
       state.ux.currentPassagePage = action.pageNumber;
       state.ux.pageNumber = action.pageNumber;
       if (action.reveal) {
@@ -378,6 +391,11 @@ export function handleNavigationAction(
       }
       // Choosing the selected citation again only reveals it, keeping any resize draft.
       if (hasCitationContext(state.ux) && state.ux.citationId === action.citationId) {
+        if (state.ux.mode === ApplicationMode.ResizingCitation && action.pageNumber !== undefined &&
+          action.pageNumber !== state.ux.pageNumber) {
+          console.warn("Cannot navigate passages during a resize drag");
+          break;
+        }
         const currentPassagePage = state.ux.currentPassagePage;
         const target =
           state.ux.citationHighlights.find(h => h.pageNumber === action.pageNumber) ??

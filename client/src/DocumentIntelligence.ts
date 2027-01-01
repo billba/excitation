@@ -196,6 +196,45 @@ export function resizeCitationEndpoints(
   };
 }
 
+export function constrainPassagePointer(
+  di: DocIntResponse,
+  pageNumber: number,
+  anchor: Point,
+  pointer: Point,
+  movingStart: boolean
+): Point | undefined {
+  const page = di.analyzeResult.pages[pageNumber - 1];
+  if (!page || ![anchor.x, anchor.y, pointer.x, pointer.y].every(Number.isFinite)) {
+    console.warn("Cannot constrain resize: unresolved selection endpoint");
+    return;
+  }
+  const anchorIndex = findClosestWordIndex(page, anchor);
+  const pointerIndex = findClosestWordIndex(page, pointer);
+  if (anchorIndex === null || pointerIndex === null ||
+    !wordHasRegion(page, anchorIndex) || !wordHasRegion(page, pointerIndex)) {
+    console.warn("Cannot constrain resize: endpoint has no text region");
+    return;
+  }
+  return (movingStart ? pointerIndex > anchorIndex : pointerIndex < anchorIndex)
+    ? wordCenter(page.words[anchorIndex].polygon)
+    : pointer;
+}
+
+export function excerptFromBounds(di: DocIntResponse, bounds: Bounds[]): string | undefined {
+  const pageNumbers = [...new Set(bounds.map(bound => bound.pageNumber))].sort((a, b) => a - b);
+  const excerpts: string[] = [];
+  for (const pageNumber of pageNumbers) {
+    const page = di.analyzeResult.pages[pageNumber - 1];
+    const indices = page ? wordsInBounds(page, pageNumber, bounds) : [];
+    if (!page || !indices.length) {
+      console.warn("Cannot resize: citation passage contains no document words");
+      return;
+    }
+    excerpts.push(indices.map(index => page.words[index].content).join(" "));
+  }
+  return excerpts.join(" ");
+}
+
 export function hasWordAt(di: DocIntResponse, pageNumber: number, point: Point): boolean {
   return !!di.analyzeResult.pages[pageNumber - 1]?.words.some(({ polygon }) =>
     comparePointToPolygon(point, toPolygon4(polygon)) === 0);

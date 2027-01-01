@@ -32,6 +32,8 @@ interface CitationResizeHandlesProps {
   scaleX: number;
   scaleY: number;
   onSelectHandle: (handle: ResizeHandle) => ((event: MouseEvent) => void) | undefined;
+  showStart: boolean;
+  showEnd: boolean;
 }
 
 const citationResizeHandles = ({
@@ -39,16 +41,18 @@ const citationResizeHandles = ({
   scaleX,
   scaleY,
   onSelectHandle,
+  showStart,
+  showEnd,
 }: CitationResizeHandlesProps) => {
   const start = polygons[0];
   const end = polygons[polygons.length - 1];
   return <>
-    <div className="resize-handle" id="start-resize" aria-label="Resize citation start" style={{
+    {showStart && <div className="resize-handle" id="start-resize" aria-label="Resize citation start" style={{
       left: start[0] * scaleX, top: start[1] * scaleY,
-    }} onMouseDown={onSelectHandle(ResizeHandle.Start)} />
-    <div className="resize-handle" id="end-resize" aria-label="Resize citation end" style={{
+    }} onMouseDown={onSelectHandle(ResizeHandle.Start)} />}
+    {showEnd && <div className="resize-handle" id="end-resize" aria-label="Resize citation end" style={{
       left: end[4] * scaleX, top: end[5] * scaleY,
-    }} onMouseDown={onSelectHandle(ResizeHandle.End)} />
+    }} onMouseDown={onSelectHandle(ResizeHandle.End)} />}
   </>;
 };
 
@@ -265,8 +269,8 @@ export const CitationOverlay = ({
   const previewPassagePage = previewId !== undefined
     ? viewer.previewPassagePage
     : undefined;
-  // Clicking would discard an unapproved resize, restoring the saved bounds.
-  const discardsResize = previewId !== undefined && isResizing;
+  // Selecting a different citation discards an unapproved resize.
+  const discardsResize = previewId !== undefined && previewId !== selectedCitationId && isResizing;
 
   const selectedPolygons = validCitationPolygonsForPage(
     isResizing && citation ? ux.currentBounds : citation?.bounds,
@@ -303,8 +307,8 @@ export const CitationOverlay = ({
 
   const selectedHighlights = citation ? citationHighlightsFor(citation) : [];
   const selectedPageNumbers = selectedHighlights.map(({ pageNumber }) => pageNumber);
-  const citationPrev = selectedPageNumbers.includes(pageNumber - 1);
-  const citationNext = selectedPageNumbers.includes(pageNumber + 1);
+  const citationPrev = selectedPageNumbers.some(number => number < pageNumber);
+  const citationNext = selectedPageNumbers.some(number => number > pageNumber);
   const reviewCitation = (review: Review) => citation &&
     dispatchUnlessAsyncing({
       type: "reviewCitation",
@@ -461,7 +465,7 @@ export const CitationOverlay = ({
                 <div />
               </div>
             )}
-            {selectedCitationLayer && ux.mode === ApplicationMode.ResizePending && (
+            {showControls && selectedCitationLayer && ux.mode === ApplicationMode.ResizePending && (
               <div
                 id="floater"
                 className="review resize-pending"
@@ -471,17 +475,19 @@ export const CitationOverlay = ({
                   top: layerStart[1] * transform.scaleY,
                 }}
               >
-                <div /><div />
+                <div />
+                {citationPrev
+                  ? <Prev onClick={dispatchUnlessAsyncing({ type: "prevCitationPage" })} disabled={isAsyncing} />
+                  : <div />}
                 <ApproveResize
                   onClick={dispatchUnlessAsyncing({ type: "completeResize" })}
                   disabled={isAsyncing}
                 />
-                {citation?.userAdded ? (
-                  <Delete onClick={dispatchUnlessAsyncing({ type: "deleteCitation" })} disabled={isAsyncing} />
-                ) : (
-                  <RevertResize onClick={dispatchUnlessAsyncing({ type: "revertSavedResize" })} disabled={isAsyncing} />
-                )}
-                <div /><div />
+                <RevertResize onClick={dispatchUnlessAsyncing({ type: "cancelResize" })} disabled={isAsyncing} />
+                {citationNext
+                  ? <Next onClick={dispatchUnlessAsyncing({ type: "nextCitationPage" })} disabled={isAsyncing} />
+                  : <div />}
+                <div />
               </div>
             )}
             {showControls &&
@@ -491,6 +497,8 @@ export const CitationOverlay = ({
                 polygons,
                 scaleX: transform.scaleX,
                 scaleY: transform.scaleY,
+                showStart: draftLayer || pageNumber === selectedPageNumbers[0],
+                showEnd: draftLayer || pageNumber === selectedPageNumbers[selectedPageNumbers.length - 1],
                 onSelectHandle: handle =>
                   dispatchUnlessAsyncing({ type: "selectResizeHandle", handle }),
               })}
