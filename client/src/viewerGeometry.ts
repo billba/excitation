@@ -1,5 +1,5 @@
 import type { Bounds, Page as AnalysisPage, Point } from "./di";
-import type { Passage } from "./Passages";
+import { neighboringPassage, type Passage } from "./Passages";
 
 export interface PdfPageGeometry {
   pageNumber: number;
@@ -38,8 +38,30 @@ export interface PageVerticalPosition {
   scaleY: number;
 }
 
+export interface ScrollRevealRequest {
+  pageNumber: number;
+  polygons?: number[][];
+  passageOnly?: boolean;
+  passageDirection?: -1 | 1;
+  centerOnReveal?: boolean;
+  citationSelection?: boolean;
+  origin?: Passage[];
+  controlsOnly?: boolean;
+}
+
+export interface SourceRevealGeometry {
+  page: VerticalBounds;
+  viewport: VerticalBounds;
+  controls?: VerticalBounds;
+  citationPassages?: readonly Passage[];
+  pagePositions: ReadonlyMap<number, PageVerticalPosition>;
+}
+
 const dimensionTolerance = 0.02;
 const angleTolerance = 0.5;
+// HighlightSvg adds 2px of outline padding; the 2px stroke extends 1px farther.
+const citationOutlineOutset = 3;
+const passageScrollMargin = 16;
 
 export function isValidCitationPolygon(polygon: number[]): boolean {
   return polygon.length === 8 && polygon.every(Number.isFinite);
@@ -249,6 +271,126 @@ export function scrollAdjustmentToShowNeighbor(
   const limit = target.bottom - viewport.bottom + room;
   if (neighbor.bottom - limit <= viewport.top) return centered;
   return Math.max(limit, Math.min(centered, neighbor.top - viewport.top - margin));
+}
+
+/** Plans a reveal from measured geometry without reading or changing the DOM. */
+export function scrollAdjustmentForSourceReveal(
+  reveal: ScrollRevealRequest,
+  { page, viewport, controls, citationPassages, pagePositions }: SourceRevealGeometry
+): number {
+  const boundsForPassages = (passages: readonly Passage[]) =>
+    citationVerticalBounds(passages, pagePositions);
+  const fallbackPassage = { pageNumber: reveal.pageNumber, polygons: reveal.polygons ?? [] };
+  if (!controls) {
+    const regionTop = boundsForPassages([fallbackPassage])?.top ?? page.top;
+    return regionTop - viewport.top;
+  }
+
+  const passages = citationPassages?.filter(passage =>
+    reveal.passageOnly
+      ? passage.pageNumber === reveal.pageNumber
+      : passage.pageNumber >= reveal.pageNumber
+  ) ?? [fallbackPassage];
+  const citationBounds = reveal.controlsOnly ? undefined : boundsForPassages(passages);
+  const outset = reveal.passageOnly ? citationOutlineOutset : 0;
+  const target = {
+    top: Math.min(controls.top, citationBounds ? citationBounds.top - outset : controls.top),
+    bottom: Math.max(controls.bottom, citationBounds ? citationBounds.bottom + outset : controls.bottom),
+  };
+  let centeredCitation = citationBounds;
+  let neighborBounds: VerticalBounds | undefined;
+  if (reveal.citationSelection && citationPassages) {
+    centeredCitation = boundsForPassages(citationPassages) ?? centeredCitation;
+    const neighbor =
+      neighboringPassage(citationPassages, reveal.pageNumber, 1) ??
+      neighboringPassage(citationPassages, reveal.pageNumber, -1);
+    neighborBounds = neighbor && boundsForPassages([neighbor]);
+  }
+  const centeredTarget = reveal.citationSelection && centeredCitation
+    ? {
+        top: Math.min(controls.top, centeredCitation.top - citationOutlineOutset),
+        bottom: Math.max(controls.bottom, centeredCitation.bottom + citationOutlineOutset),
+      }
+    : target;
+  const viewportHeight = viewport.bottom - viewport.top;
+
+  // A citation too tall to show is the passage plus what fits of its neighbor.
+  let destination = centeredTarget;
+  let neighbor: VerticalBounds | undefined;
+  let partialNeighbor = false;
+  if (centeredTarget.bottom - centeredTarget.top > viewportHeight) {
+    destination = target;
+    const spare = viewportHeight - (target.bottom - target.top);
+    if (neighborBounds && spare >= 0) {
+      const outlined = {
+        top: neighborBounds.top - citationOutlineOutset,
+        bottom: neighborBounds.bottom + citationOutlineOutset,
+      };
+      const union = {
+        top: Math.min(target.top, outlined.top),
+        bottom: Math.max(target.bottom, outlined.bottom),
+      };
+      const reach = outlined.top >= target.top
+        ? outlined.top - target.top
+        : target.bottom - outlined.bottom;
+      if (union.bottom - union.top <= viewportHeight) {
+        destination = union;
+        neighbor = outlined;
+      } else if (reach + Math.min(passageScrollMargin, spare) < viewportHeight) {
+        neighbor = outlined;
+        partialNeighbor = true;
+      }
+    }
+  }
+
+  // Keep the nearest line of the origin with the destination when they fit.
+  const originBounds = reveal.origin && boundsForPassages(reveal.origin);
+  let together: VerticalBounds | undefined;
+  if (reveal.origin && originBounds) {
+    const upward = reveal.passageDirection
+      ? reveal.passageDirection === -1
+      : target.top < originBounds.top;
+    const byPage = [...reveal.origin].sort((a, b) => a.pageNumber - b.pageNumber);
+    const { pageNumber, polygons } = byPage[upward ? 0 : byPage.length - 1];
+    const edge = (polygon: number[]) => {
+      const ys = polygon.filter((_, index) => index % 2 === 1);
+      return upward ? Math.min(...ys) : -Math.max(...ys);
+    };
+    const line = polygons.filter(isValidCitationPolygon).sort((a, b) => edge(a) - edge(b))[0];
+    const lineBounds = line && boundsForPassages([{ pageNumber, polygons: [line] }]);
+    if (lineBounds) {
+      together = {
+        top: Math.min(destination.top, lineBounds.top - citationOutlineOutset),
+        bottom: Math.max(destination.bottom, lineBounds.bottom + citationOutlineOutset),
+      };
+    }
+  }
+  const offscreen = destination.bottom <= viewport.top || destination.top >= viewport.bottom;
+  const showTogether = !partialNeighbor &&
+    together !== undefined && together.bottom - together.top <= viewportHeight;
+  const center = reveal.passageOnly && !showTogether && (reveal.centerOnReveal || offscreen);
+  let revealTarget = showTogether ? together! : target;
+  if (!showTogether && (center || reveal.citationSelection)) {
+    if (center || neighbor) {
+      const adjustment = center
+        ? scrollAdjustmentToCenterCitation(
+            centeredTarget, centeredCitation ?? centeredTarget, controls, viewport,
+            { target, citation: citationBounds ?? target }
+          )
+        : scrollAdjustmentToRevealPassage(
+            target, controls, viewport, reveal.passageDirection, passageScrollMargin
+          );
+      return neighbor
+        ? scrollAdjustmentToShowNeighbor(target, neighbor, viewport, adjustment, passageScrollMargin)
+        : adjustment;
+    }
+    revealTarget = destination;
+  }
+  return reveal.passageOnly
+    ? scrollAdjustmentToRevealPassage(
+        revealTarget, controls, viewport, reveal.passageDirection, passageScrollMargin
+      )
+    : scrollAdjustmentToReveal(target, reveal.controlsOnly ? undefined : page, viewport, 8);
 }
 
 function relativeDifference(left: number, right: number): number {

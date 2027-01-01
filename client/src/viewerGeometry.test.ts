@@ -11,6 +11,7 @@ import {
   scrollAdjustmentToCenterCitation,
   scrollAdjustmentToShowNeighbor,
   scrollAdjustmentToRevealPassage,
+  scrollAdjustmentForSourceReveal,
   validCitationPolygonsForPage,
 } from "./viewerGeometry";
 
@@ -37,6 +38,124 @@ describe("citation at a point", () => {
     expect(citationAtPoint(citations, { x: 2, y: 2 })).toBe("small");
     expect(citationAtPoint(citations, { x: 5, y: 5 })).toBe("large");
     expect(citationAtPoint(citations, { x: 11, y: 5 })).toBeUndefined();
+  });
+});
+
+describe("source reveal planning", () => {
+  const polygon = (top: number, bottom: number) =>
+    [1, top, 2, top, 2, bottom, 1, bottom];
+  const viewport = { top: 100, bottom: 300 };
+
+  it.each([
+    { direction: 1 as const, pageTop: 120, bottom: 2, adjustment: 0 },
+    { direction: 1 as const, pageTop: 200, bottom: 2, adjustment: 63 },
+    { direction: 1 as const, pageTop: 40, bottom: 2, adjustment: -20 },
+    { direction: 1 as const, pageTop: 150, bottom: 5, adjustment: 90 },
+    { direction: 1 as const, pageTop: 428, bottom: 2, adjustment: 336 },
+    { direction: -1 as const, pageTop: 120, bottom: 2, adjustment: 0 },
+    { direction: -1 as const, pageTop: 200, bottom: 2, adjustment: 47 },
+    { direction: -1 as const, pageTop: 40, bottom: 2, adjustment: -36 },
+    { direction: -1 as const, pageTop: 150, bottom: 5, adjustment: 90 },
+    { direction: -1 as const, pageTop: -244, bottom: 2, adjustment: -336 },
+  ])("reveals a passage in direction $direction at page top $pageTop", ({
+    direction, pageTop, bottom, adjustment,
+  }) => {
+    const citationPassages = [1, 2, 3].map(pageNumber => ({
+      pageNumber, polygons: [polygon(1, pageNumber === 2 ? bottom : 2)],
+    }));
+    expect(scrollAdjustmentForSourceReveal({
+      pageNumber: 2, passageOnly: true, passageDirection: direction,
+      origin: [citationPassages[direction === 1 ? 0 : 2]],
+    }, {
+      viewport,
+      page: { top: pageTop, bottom: pageTop + 792 },
+      controls: { top: pageTop + 40, bottom: pageTop + 72 },
+      citationPassages,
+      pagePositions: new Map([
+        [1, { top: pageTop - 808, scaleY: 72 }],
+        [2, { top: pageTop, scaleY: 72 }],
+        [3, { top: 5000, scaleY: 72 }],
+      ]),
+    })).toBe(adjustment);
+  });
+
+  it.each([
+    { sourceTop: 1, pageTop: 200, bottom: 358, adjustment: 205 },
+    { sourceTop: 1, pageTop: 200, bottom: 357, adjustment: 295.5 },
+    { sourceTop: 7, pageTop: -300, bottom: 387, adjustment: -144 },
+    { sourceTop: 7, pageTop: -300, bottom: 386, adjustment: -219 },
+  ])("keeps the origin's nearest line only when it fits (viewport bottom $bottom)", ({
+    sourceTop, pageTop, bottom, adjustment,
+  }) => {
+    expect(scrollAdjustmentForSourceReveal({
+      pageNumber: 1, passageOnly: true, citationSelection: true,
+      passageDirection: sourceTop === 1 ? 1 : -1,
+      origin: [{
+        pageNumber: 1,
+        polygons: [polygon(sourceTop, sourceTop + 0.5), polygon(sourceTop + 0.5, sourceTop + 1)],
+      }],
+    }, {
+      viewport: { top: 100, bottom },
+      page: { top: pageTop, bottom: pageTop + 792 },
+      controls: { top: pageTop + 256, bottom: pageTop + 288 },
+      citationPassages: [{ pageNumber: 1, polygons: [polygon(4, 5)] }],
+      pagePositions: new Map([[1, { top: pageTop, scaleY: 72 }]]),
+    })).toBe(adjustment);
+  });
+
+  it.each([
+    { bottom: 1500, adjustment: -288 },
+    { bottom: 300, adjustment: -92 },
+    { bottom: 1000, adjustment: -76 },
+  ])("shows the whole citation or what fits of its neighbor (viewport bottom $bottom)", ({
+    bottom, adjustment,
+  }) => {
+    expect(scrollAdjustmentForSourceReveal({
+      pageNumber: 1, passageOnly: true, citationSelection: true, centerOnReveal: true,
+    }, {
+      viewport: { top: 100, bottom },
+      page: { top: 0, bottom: 792 },
+      controls: { top: 40, bottom: 72 },
+      citationPassages: [1, 2].map(pageNumber => ({ pageNumber, polygons: [polygon(1, 2)] })),
+      pagePositions: new Map([
+        [1, { top: 0, scaleY: 72 }],
+        [2, { top: 808, scaleY: 72 }],
+      ]),
+    })).toBe(adjustment);
+  });
+
+  it("preserves initial-load scrolling separately from citation navigation", () => {
+    const geometry = {
+      viewport, page: { top: 0, bottom: 792 }, controls: { top: 40, bottom: 72 },
+      citationPassages: [{ pageNumber: 1, polygons: [polygon(1, 2)] }],
+      pagePositions: new Map([[1, { top: 0, scaleY: 72 }]]),
+    };
+    expect(scrollAdjustmentForSourceReveal({ pageNumber: 1 }, geometry)).toBe(-108);
+    expect(scrollAdjustmentForSourceReveal({
+      pageNumber: 1, passageOnly: true, citationSelection: true, centerOnReveal: true,
+    }, geometry)).toBe(-92);
+  });
+
+  it("reveals draft controls without pulling in the passage or page", () => {
+    expect(scrollAdjustmentForSourceReveal({ pageNumber: 1, controlsOnly: true }, {
+      viewport, page: { top: 200, bottom: 992 }, controls: { top: 290, bottom: 322 },
+      citationPassages: [{ pageNumber: 1, polygons: [polygon(1, 10)] }],
+      pagePositions: new Map([[1, { top: 200, scaleY: 72 }]]),
+    })).toBe(30);
+  });
+
+  it("shows the page top without controls, or the requested polygon when available", () => {
+    const geometry = {
+      viewport, page: { top: 200, bottom: 992 },
+      citationPassages: [{ pageNumber: 1, polygons: [polygon(4, 5)] }],
+      pagePositions: new Map([[1, { top: 200, scaleY: 72 }]]),
+    };
+    expect(scrollAdjustmentForSourceReveal({ pageNumber: 1 }, geometry)).toBe(100);
+    expect(scrollAdjustmentForSourceReveal({ pageNumber: 1, polygons: [polygon(1, 2)] }, geometry))
+      .toBe(172);
+    expect(scrollAdjustmentForSourceReveal({
+      pageNumber: 1, polygons: [[1, Number.NaN, 2, 1, 2, 2, 1, 2]],
+    }, geometry)).toBe(100);
   });
 });
 

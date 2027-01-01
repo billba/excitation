@@ -680,20 +680,10 @@ describe("pending citations", () => {
     });
   });
 
-  it.each([
-    { direction: 1, pageTop: 120, bottom: 2, adjustment: 0 },
-    { direction: 1, pageTop: 200, bottom: 2, adjustment: 63 },
-    { direction: 1, pageTop: 40, bottom: 2, adjustment: -20 },
-    { direction: 1, pageTop: 150, bottom: 5, adjustment: 90 },
-    { direction: 1, pageTop: 428, bottom: 2, adjustment: 336 },
-    { direction: -1, pageTop: 120, bottom: 2, adjustment: 0 },
-    { direction: -1, pageTop: 200, bottom: 2, adjustment: 47 },
-    { direction: -1, pageTop: 40, bottom: 2, adjustment: -36 },
-    { direction: -1, pageTop: 150, bottom: 5, adjustment: 90 },
-    { direction: -1, pageTop: -244, bottom: 2, adjustment: -336 },
-  ])("reveals a passage with directional spacing (direction $direction, page top $pageTop, bottom $bottom)", ({
-    direction, pageTop, bottom, adjustment,
-  }) => {
+  it("measures and applies a passage reveal only once per revision", () => {
+    const pageTop = 200;
+    const bottom = 2;
+    const adjustment = 63;
     const page = doc.di.analyzeResult.pages[0];
     const document: FormDocument = {
       ...doc,
@@ -726,21 +716,20 @@ describe("pending citations", () => {
     });
     setPdfMetadata(store, document);
     store.set(stateAtom, { type: "selectCitation", citationId: citation.citationId });
-    if (direction === -1) {
-      store.set(stateAtom, { type: "setCurrentPassage", citationId: citation.citationId, pageNumber: 3 });
-    }
-    store.set(stateAtom, { type: direction === 1 ? "nextCitationPage" : "prevCitationPage" });
+    store.set(stateAtom, { type: "nextCitationPage" });
     expect(loadedState().viewer.sourceReveal).toMatchObject({
-      pageNumber: 2, passageOnly: true, passageDirection: direction,
+      pageNumber: 2, passageOnly: true, passageDirection: 1,
     });
 
-    const floater = { getBoundingClientRect: () => ({ top: pageTop + 40, bottom: pageTop + 72 }) };
+    const measureControls = vi.fn(() => ({ top: pageTop + 40, bottom: pageTop + 72 }));
+    const measurePage = vi.fn(() => ({ top: pageTop, bottom: pageTop + 792 }));
+    const floater = { getBoundingClientRect: measureControls };
     const layer = {
       dataset: { citationId: citation.citationId },
       querySelector: () => floater,
     };
     const slot = {
-      getBoundingClientRect: () => ({ top: pageTop, bottom: pageTop + 792 }),
+      getBoundingClientRect: measurePage,
       querySelectorAll: () => [layer],
     };
     const scrollRoot = {
@@ -758,8 +747,12 @@ describe("pending citations", () => {
     };
     vi.mocked(useEffect).mockReset();
     renderViewer();
-    vi.mocked(useEffect).mock.calls[1][0]();
+    const reveal = vi.mocked(useEffect).mock.calls[1][0];
+    reveal();
+    reveal();
     expect(scrollRoot.scrollTop).toBe(1000 + adjustment);
+    expect(measureControls).toHaveBeenCalledOnce();
+    expect(measurePage).toHaveBeenCalledOnce();
   });
 
   it.each<{ action: Action; from: number; to: number; direction: -1 | 1 }>([
