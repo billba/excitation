@@ -591,7 +591,7 @@ export function Viewer() {
     }
 
     if (isResizeMode(state.ux)) {
-      if (page !== uxPageNumber) return;
+      if (mode === ApplicationMode.ResizingCitation && page !== uxPageNumber) return;
       const bounds = state.ux.currentBounds;
       if (
         bounds.some(({ pageNumber, polygon }) =>
