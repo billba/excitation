@@ -126,7 +126,7 @@ function goto(state: LoadedState, pageNumber?: number, documentId?: number) {
   if (!changingDocument && hasCitationContext(state.ux)) {
     const isCitedPage = state.ux.citationHighlights.some(highlight => highlight.pageNumber === newPageNumber);
     if (!keepResizeDraft || isCitedPage) state.ux.pageNumber = newPageNumber;
-    if (keepResizeDraft && isCitedPage) {
+    if (isCitedPage) {
       state.ux.currentPassagePage = newPageNumber;
     }
   } else {
